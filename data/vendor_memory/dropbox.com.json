@@ -1,0 +1,23 @@
+{
+  "domain": "dropbox.com",
+  "pages": {
+    "https://www.dropbox.com/privacy": {
+      "published_date": "2025-05-30",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    },
+    "https://www.dropbox.com/security": {
+      "published_date": "2000-01-01",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    },
+    "https://trust.dropbox.com/": {
+      "published_date": "2026-11-29",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    }
+  },
+  "rejected_hosts": [],
+  "quarantined_hosts": [],
+  "last_run": "2026-11-29T14:30:56.128504+00:00"
+}

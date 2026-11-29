@@ -1,0 +1,23 @@
+{
+  "domain": "atlassian.com",
+  "pages": {
+    "https://www.atlassian.com/trust": {
+      "published_date": "2026-11-19",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    },
+    "https://www.atlassian.com/security": {
+      "published_date": "2026-11-20",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    },
+    "https://trust.atlassian.com/": {
+      "published_date": "2026-11-19",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    }
+  },
+  "rejected_hosts": [],
+  "quarantined_hosts": [],
+  "last_run": "2026-11-29T14:31:40.894974+00:00"
+}

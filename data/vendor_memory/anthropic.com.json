@@ -1,0 +1,18 @@
+{
+  "domain": "anthropic.com",
+  "pages": {
+    "https://trust.anthropic.com/": {
+      "published_date": "2026-11-25",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    },
+    "https://www.anthropic.com/privacy": {
+      "published_date": "2026-09-10",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    }
+  },
+  "rejected_hosts": [],
+  "quarantined_hosts": [],
+  "last_run": "2026-11-29T14:31:18.965892+00:00"
+}

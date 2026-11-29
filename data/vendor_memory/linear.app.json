@@ -1,0 +1,28 @@
+{
+  "domain": "linear.app",
+  "pages": {
+    "https://www.linear.app/trust": {
+      "published_date": "2026-11-29",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    },
+    "https://trust.linear.app/": {
+      "published_date": "2026-11-25",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    },
+    "https://www.linear.app/privacy": {
+      "published_date": "2026-11-05",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    },
+    "https://www.linear.app/security": {
+      "published_date": "2026-11-12",
+      "last_updated": null,
+      "retrieved_at": "2026-11-29"
+    }
+  },
+  "rejected_hosts": [],
+  "quarantined_hosts": [],
+  "last_run": "2026-11-29T14:30:06.362879+00:00"
+}
