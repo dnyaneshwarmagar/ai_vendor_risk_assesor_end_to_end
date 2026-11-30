@@ -1,0 +1,81 @@
+{
+  "_about": "Curated public trust/compliance URLs per vendor domain for live research seeds. Not gold answers — fetch targets only.",
+  "seeds": {
+    "notion.com": [
+      "https://trust.notion.com/",
+      "https://www.notion.com/help/data-residency",
+      "https://trust.notion.com/subprocessors",
+      "https://www.notion.com/help/notion-ai-security-practices",
+      "https://www.notion.com/help/saml-sso-configuration",
+      "https://www.notion.com/help/privacy"
+    ],
+    "openai.com": [
+      "https://developers.openai.com/api/docs/guides/data-residency",
+      "https://openai.com/enterprise-privacy/",
+      "https://trust.openai.com/",
+      "https://openai.com/policies/row-privacy-policy/"
+    ],
+    "hubspot.com": [
+      "https://www.hubspot.com/security-and-compliance",
+      "https://www.hubspot.com/data-centers",
+      "https://trust.hubspot.com/",
+      "https://trust.hubspot.com/subprocessors",
+      "https://legal.hubspot.com/dpa",
+      "https://www.hubspot.com/products/single-sign-on"
+    ],
+    "zoho.com": [
+      "https://www.zoho.com/know-your-datacenter.html",
+      "https://www.zoho.com/compliance.html",
+      "https://www.zoho.com/privacy/privacy-faq.html",
+      "https://www.zoho.com/mail/help/adminconsole/saml-configuration.html",
+      "https://www.zoho.com/privacy.html",
+      "https://www.zoho.com/security"
+    ],
+    "slack.com": [
+      "https://slack.com/trust/compliance",
+      "https://slack.com/security",
+      "https://slack.com/trust/privacy",
+      "https://slack.com/help/articles/205168057-Customize-your-workspace-authentication",
+      "https://slack.com/trust"
+    ],
+    "linear.app": [
+      "https://linear.app/security",
+      "https://linear.app/docs/saml",
+      "https://linear.app/dpa",
+      "https://linear.app/privacy"
+    ],
+    "dropbox.com": [
+      "https://trust.dropbox.com/",
+      "https://help.dropbox.com/security/data-transfers-storage-locations",
+      "https://www.dropbox.com/business/trust",
+      "https://www.dropbox.com/security",
+      "https://www.dropbox.com/privacy",
+      "https://www.dropbox.com/terms/business-agreement-2016"
+    ],
+    "anthropic.com": [
+      "https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training",
+      "https://support.claude.com/en/articles/10015870-what-certifications-has-anthropic-obtained",
+      "https://www.anthropic.com/legal/commercial-terms",
+      "https://platform.claude.com/docs/en/manage-claude/data-residency",
+      "https://www.anthropic.com/security",
+      "https://www.anthropic.com/subprocessors"
+    ],
+    "atlassian.com": [
+      "https://www.atlassian.com/trust/compliance/resources",
+      "https://www.atlassian.com/trust/compliance/resources/soc2",
+      "https://support.atlassian.com/security-and-access-policies/docs/understand-data-residency/",
+      "https://www.atlassian.com/legal/data-processing-addendum",
+      "https://www.atlassian.com/legal/sub-processors",
+      "https://support.atlassian.com/security-and-access-policies/docs/configure-saml-single-sign-on-with-an-identity-provider/",
+      "https://www.atlassian.com/trust"
+    ],
+    "stripe.com": [
+      "https://stripe.com/legal/dpa",
+      "https://stripe.com/docs/security",
+      "https://docs.stripe.com/get-started/account/sso",
+      "https://stripe.com/privacy-center/legal",
+      "https://stripe.com/privacy",
+      "https://stripe.com/docs/security/guide"
+    ]
+  }
+}

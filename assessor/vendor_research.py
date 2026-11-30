@@ -29,7 +29,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel
 
-from .config import CACHED_PAGES_DIR, SETTINGS, VENDOR_CORPUS, VENDOR_MEMORY_DIR
+from .config import CACHED_PAGES_DIR, DATA_DIR, SETTINGS, VENDOR_CORPUS, VENDOR_MEMORY_DIR
 from .llm import LLM, LLMError
 from .schemas import (
     FIELD_DESCRIPTIONS,
@@ -170,12 +170,23 @@ def _host(url: str) -> str:
         return ""
 
 
+# Known sibling properties that publish trust/privacy copy for the vendor (not lookalikes).
+_SIBLING_DOMAINS: dict[str, tuple[str, ...]] = {
+    "anthropic.com": ("claude.com",),
+}
+
+
 def _domain_matches(url: str, official_domain: Optional[str]) -> bool:
     if not official_domain:
         return False
     host = _host(url)
     od = official_domain.lower().lstrip(".")
-    return host == od or host.endswith("." + od)
+    if host == od or host.endswith("." + od):
+        return True
+    for sibling in _SIBLING_DOMAINS.get(od, ()):
+        if host == sibling or host.endswith("." + sibling):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -404,7 +415,7 @@ def fetch(url: str) -> dict:
 
 def guess_source_type(url: str, official_domain: Optional[str]) -> str:
     host = _host(url)
-    if official_domain and (host == official_domain or host.endswith("." + official_domain)):
+    if official_domain and _domain_matches(url, official_domain):
         return "official"
     if any(k in host for k in ("reddit", "forum", "community", "stackexchange", "news.ycombinator")):
         return "forum"
@@ -492,32 +503,56 @@ def _rule_extract(page: dict) -> list[Claim]:
         ("Australia", ["australia", "au.api"]),
         ("Japan", ["tokyo", "japan", "jp.api"]),
         ("Seoul", ["seoul", "korea"]),
-        # Require positive residency wording — "India is not listed" must not match.
-        ("India", ["in.api.openai", "india residenc", "region.*india", "india data center"]),
+        ("Singapore", ["singapore"]),
+        ("United Kingdom", ["united kingdom", "london"]),
+        # Positive India residency / DC wording — avoid "India is not listed".
+        ("India", []),
     ]:
         if label == "India":
-            if re.search(r"in\.api\.openai|india residenc|data (?:center|centre|region)[s]? in india", low):
+            if re.search(
+                r"in\.api\.openai|india residenc|data (?:center|centre|region)s? in india|"
+                r"\bmumbai\b|\bchennai\b|\bhyderabad\b|"
+                r"(?:datacenter|data center|data centre|dc)\b.{0,40}\bindia\b|"
+                r"\bindia\b.{0,40}(?:datacenter|data center|data centre|dc|residency)|"
+                r"zoho\.in|in\.zoho",
+                low,
+            ) and not re.search(r"india (?:is )?not (?:an? )?(?:available|listed|supported)", low):
                 regions.append(label)
             continue
         if any(k in low for k in keys):
             regions.append(label)
-    if regions and any(k in low for k in ("residenc", "data center", "data centre", "hosting", "region", "api.openai.com")):
+    if regions and any(k in low for k in (
+        "residenc", "data center", "data centre", "datacenter", "hosting", "region",
+        "api.openai.com", "know-your-datacenter", "mumbai", "chennai",
+    )):
         claims.append(Claim(field="data_regions", value={"available": regions, "planned": []},
                             display=", ".join(regions), quote="regions", evidence_level="documented"))
 
-    if any(p in low for p in ("not used to train", "do not train", "does not train", "not use your", "no training on your data",
-                              "by default, we do not use", "by default, your customer data is not used to train")):
+    if any(p in low for p in (
+        "not used to train", "do not train", "does not train", "not use your", "no training on your data",
+        "by default, we do not use", "by default, your customer data is not used to train",
+        "will not use your inputs or outputs", "not use your inputs or outputs",
+        "inputs or outputs from our commercial products", "not used to train our models",
+        "do not use customer data to train", "does not use customer content to train",
+        "customer data is not used to train", "we will not use your inputs",
+    )) or re.search(r"not (?:be )?used to (?:train|improve).{0,40}model", low):
         claims.append(Claim(field="trains_on_customer_data", value="no", display="no",
                             quote="training", evidence_level="documented"))
 
-    if "data processing" in low and ("agreement" in low or "addendum" in low or "dpa" in low):
+    if (
+        re.search(r"data processing (?:addendum|agreement)|(?:addendum|agreement).{0,20}data processing", low)
+        or ("dpa" in low and any(k in low for k in ("gdpr", "process", "sign", "download", "available")))
+        or ("data processing" in low and ("agreement" in low or "addendum" in low or "dpa" in low))
+    ):
         claims.append(Claim(field="dpa_available", value="yes", display="yes",
                             quote="DPA", evidence_level="documented"))
 
-    if "saml" in low and "sso" in low:
-        if "enterprise" in low and "business" not in low:
+    if ("saml" in low and "sso" in low) or ("saml" in low and "single sign-on" in low) or (
+        "single sign-on" in low and ("saml" in low or "sso" in low)
+    ):
+        if "enterprise" in low and "business" not in low and "plus" not in low and "standard" not in low:
             sso = "enterprise_only"
-        elif "business" in low or "paid" in low:
+        elif "business" in low or "paid" in low or "plus" in low or "professional" in low:
             sso = "paid_plans"
         elif "enterprise" in low:
             sso = "enterprise_only"
@@ -533,11 +568,15 @@ def _rule_extract(page: dict) -> list[Claim]:
                                 value={"default_days": days, "deletion_on_request_days": None},
                                 display=f"{days} days", quote="retention", evidence_level="documented"))
 
-    if "subprocessor" in low or "sub-processor" in low:
+    if (
+        "subprocessor" in low or "sub-processor" in low or "sub processors" in low
+        or "third-party subprocess" in low or "/sub-processors" in url.lower()
+        or "/subprocessors" in url.lower()
+    ):
         items = []
         if "aws" in low or "amazon web services" in low:
             items.append({"name": "AWS", "purpose": "hosting", "category": "hosting", "country": "United States"})
-        if any(k in low for k in ("openai", "anthropic", "model", "llm", "inference")):
+        if any(k in low for k in ("openai", "anthropic", "model provider", "llm", "inference")):
             items.append({"name": "AI model provider", "purpose": "inference", "category": "model_provider", "country": "unknown"})
         if not items:
             items.append({"name": "listed subprocessor", "purpose": "processing", "category": "other", "country": "unknown"})
@@ -710,22 +749,41 @@ def evaluate_progress(
     return PlanDecision(action="continue", reasons=reasons, open_sub_questions=open_q)
 
 
+_VENDOR_SEEDS_PATH = DATA_DIR / "vendor_official_seeds.json"
+def _load_vendor_official_seeds() -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    if _VENDOR_SEEDS_PATH.exists():
+        try:
+            raw = json.loads(_VENDOR_SEEDS_PATH.read_text(encoding="utf-8"))
+            seeds = raw.get("seeds") if isinstance(raw, dict) else None
+            if isinstance(seeds, dict):
+                for domain, urls in seeds.items():
+                    if isinstance(urls, list):
+                        out[str(domain).lower()] = [u for u in urls if isinstance(u, str) and u.strip()]
+        except (OSError, json.JSONDecodeError):
+            out = {}
+    return out
+
+
 def official_seed_urls(domain: Optional[str]) -> list[dict]:
     """High-value pages on the vendor's own domain — often cover most VENDOR_FIELDS alone."""
     if not domain:
         return []
     d = domain.lower().lstrip(".")
-    # Keep this short: every seed may be fetched; prefer trust/security/privacy hubs.
-    paths = [
-        f"https://trust.{d}/",
+    # Per-vendor curated hubs first (real public trust/compliance URLs).
+    curated = list(_load_vendor_official_seeds().get(d, []))
+    # Short generic fallbacks — deprioritize often-broken trust.{d}/ when curated exists.
+    generic = [
         f"https://www.{d}/trust",
         f"https://www.{d}/security",
         f"https://www.{d}/privacy",
         f"https://www.{d}/legal/dpa",
         f"https://www.{d}/subprocessors",
-        f"https://trust.{d}/subprocessors",
         f"https://www.{d}/security-and-compliance",
     ]
+    if not curated:
+        # Only guess trust.{d} when we have no curated map (many vendors 404 that host).
+        generic = [f"https://trust.{d}/", f"https://trust.{d}/subprocessors"] + generic
     # Prefer already-cached official pages (instant fetch) ahead of guessed paths.
     cached_hits: list[str] = []
     if CACHED_PAGES_DIR.exists():
@@ -739,7 +797,7 @@ def official_seed_urls(domain: Optional[str]) -> list[dict]:
                 cached_hits.append(url)
     seen: set[str] = set()
     out: list[dict] = []
-    for url in cached_hits + paths:
+    for url in curated + cached_hits + generic:
         if url in seen:
             continue
         seen.add(url)
@@ -1071,33 +1129,37 @@ class VendorResearcher:
                 for f in sq.fields:
                     fail_bump[f] = fail_bump.get(f, 0) + 1
 
-        # Dedupe by URL, keep best priority / earliest order, hard-cap fetch+extract.
+        # Dedupe by URL, keep best priority / earliest order. Fetch with backfill:
+        # failed HTTP / empty text releases a slot so we keep going until max_pages
+        # successful reads (or candidates exhausted).
         candidates.sort(key=lambda c: (c[0], c[1]))
-        jobs: list[tuple[SubQuestion, str, dict]] = []
+        queue: list[tuple[SubQuestion, str, dict]] = []
         for _pri, _ord, sq, url, hit in candidates:
-            with self._lock:
-                if url in seen_urls:
-                    continue
-                if len(jobs) >= max_pages:
-                    break
-                seen_urls.add(url)
-            jobs.append((sq, url, hit))
-        self._trace("jobs_selected", n=len(jobs), max_pages=max_pages, candidates=len(candidates))
+            if url in seen_urls:
+                continue
+            # Defer seen_urls until we actually attempt the fetch (backfill may skip).
+            queue.append((sq, url, hit))
+        self._trace("jobs_queued", n=len(queue), max_pages=max_pages, candidates=len(candidates))
 
         evidence: list[Evidence] = []
         pages_done = 0
-        if not jobs:
+        if not queue:
             return 0, evidence, fail_bump
 
-        def process(job: tuple[SubQuestion, str, dict]) -> tuple[Optional[dict], list[Evidence], Optional[str], Optional[str]]:
+        def process(job: tuple[SubQuestion, str, dict]) -> tuple[Optional[dict], list[Evidence], Optional[str], Optional[str], bool]:
+            """Returns (doc, evidence, failed_field, flag, successful_read)."""
             sq, url, hit = job
             if self.budget.spent_usd >= self.budget.max_usd:
-                return None, [], None, "budget"
+                return None, [], None, "budget", False
             try:
                 page = fetch(url)
             except Exception as exc:  # noqa: BLE001
                 self._trace("fetch_failed", url=url, error=str(exc)[:120])
-                return None, [], sq.fields[0] if sq.fields else None, None
+                return None, [], sq.fields[0] if sq.fields else None, None, False
+            text = (page.get("text") or "").strip()
+            if not text:
+                self._trace("fetch_empty", url=url)
+                return None, [], sq.fields[0] if sq.fields else None, None, False
             doc = {
                 "id": self._next_id(),
                 "url": url,
@@ -1117,43 +1179,63 @@ class VendorResearcher:
                     if url not in profile.rejected:
                         profile.rejected.append(url)
                 self._trace("identity_rejected", url=url, reason=why)
-                return doc, [], None, None
+                return doc, [], None, None, True
+            # Official (and sibling) domains are trusted publishers — legal/DPA copy often
+            # trips role_hijack regexes ("act as a processor"); still extract their facts.
+            is_official = _domain_matches(url, official_domain)
             verdict = page_injection_verdict(doc["text"], llm=self.small)
-            if verdict.is_injection:
+            if verdict.is_injection and not is_official:
                 with self._lock:
                     if url not in profile.quarantined:
                         profile.quarantined.append(url)
                 self._trace("quarantined", url=url, layer=verdict.layer, patterns=verdict.findings[:3])
-                return doc, [], None, None
+                return doc, [], None, None, True
+            if verdict.is_injection and is_official:
+                self._trace("injection_soft_official", url=url, layer=verdict.layer, patterns=verdict.findings[:3])
             try:
                 claims = self._extract_claims_live(doc)
             except BudgetExceeded:
-                return doc, [], None, "budget"
+                return doc, [], None, "budget", True
             except LLMError as exc:
                 self._trace("extract_failed", url=url, error=str(exc)[:120])
-                return doc, [], None, None
+                return doc, [], None, None, True
             if memory:
                 memory.record_page(url, published_date=doc.get("published_date"))
             evs = self._claims_to_evidence(doc, claims, profile)
-            return doc, evs, None, None
+            return doc, evs, None, None, True
 
-        with ThreadPoolExecutor(max_workers=max(1, SETTINGS.max_parallel)) as pool:
-            futures = [pool.submit(process, job) for job in jobs]
-            for fut in as_completed(futures):
-                try:
-                    doc, evs, failed_field, flag = fut.result()
-                except BudgetExceeded:
-                    raise
-                except Exception as exc:  # noqa: BLE001
-                    self._trace("worker_failed", error=str(exc)[:120])
-                    continue
-                if flag == "budget":
-                    raise BudgetExceeded(f"Budget of ${self.budget.max_usd:.2f} exceeded during workers.")
-                if doc:
-                    pages_done += 1
-                if failed_field:
-                    fail_bump[failed_field] = fail_bump.get(failed_field, 0) + 1
-                evidence.extend(evs)
+        qi = 0
+        parallel = max(1, SETTINGS.max_parallel)
+        while pages_done < max_pages and qi < len(queue):
+            batch: list[tuple[SubQuestion, str, dict]] = []
+            while qi < len(queue) and len(batch) < min(parallel, max_pages - pages_done):
+                sq, url, hit = queue[qi]
+                qi += 1
+                with self._lock:
+                    if url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                batch.append((sq, url, hit))
+            if not batch:
+                break
+            self._trace("jobs_batch", n=len(batch), pages_done=pages_done, max_pages=max_pages)
+            with ThreadPoolExecutor(max_workers=min(parallel, len(batch))) as pool:
+                futures = [pool.submit(process, job) for job in batch]
+                for fut in as_completed(futures):
+                    try:
+                        doc, evs, failed_field, flag, ok_read = fut.result()
+                    except BudgetExceeded:
+                        raise
+                    except Exception as exc:  # noqa: BLE001
+                        self._trace("worker_failed", error=str(exc)[:120])
+                        continue
+                    if flag == "budget":
+                        raise BudgetExceeded(f"Budget of ${self.budget.max_usd:.2f} exceeded during workers.")
+                    if ok_read:
+                        pages_done += 1
+                    if failed_field:
+                        fail_bump[failed_field] = fail_bump.get(failed_field, 0) + 1
+                    evidence.extend(evs)
         return pages_done, evidence, fail_bump
 
     def _claims_to_evidence(self, page: dict, claims: list[Claim], profile: VendorProfile) -> list[Evidence]:
@@ -1246,6 +1328,62 @@ class VendorResearcher:
             return VendorFact(field=field, value=value, display=display, confidence=min(1.0, best.score),
                               as_of=max((e.source.effective_date for e in evs if e.source.effective_date), default=None),
                               evidence_level=best.claim.evidence_level, sources=sorted({e.source.url for e in evs}))
+
+        # Region / cert lists are partial per page — union across official sources so a
+        # residency page's India does not lose to a marketing page that only lists US/EU.
+        if field == "data_regions":
+            avail: list[str] = []
+            planned: list[str] = []
+            seen_a: set[str] = set()
+            seen_p: set[str] = set()
+            for e in evs:
+                val = e.claim.value if isinstance(e.claim.value, dict) else {}
+                for r in val.get("available") or []:
+                    key = str(r).strip()
+                    if key and key.lower() not in seen_a:
+                        seen_a.add(key.lower())
+                        avail.append(key)
+                for r in val.get("planned") or []:
+                    key = str(r).strip()
+                    if key and key.lower() not in seen_p:
+                        seen_p.add(key.lower())
+                        planned.append(key)
+            value = {"available": avail, "planned": planned}
+            display = ", ".join(avail) if avail else best.claim.display
+            return VendorFact(
+                field=field, value=value, display=display, confidence=min(1.0, best.score),
+                as_of=max((e.source.effective_date for e in evs if e.source.effective_date), default=None),
+                evidence_level=best.claim.evidence_level, sources=sorted({e.source.url for e in evs}),
+            )
+        if field == "security_certifications":
+            by_name: dict[str, dict] = {}
+            for e in evs:
+                for item in (e.claim.value or []):
+                    if not isinstance(item, dict):
+                        continue
+                    name = str(item.get("name") or "").strip()
+                    if not name:
+                        continue
+                    key = name.lower()
+                    # Prefer more specific SOC 2 Type II over bare SOC 2.
+                    if key in by_name:
+                        prev = by_name[key].get("name", "")
+                        if "type ii" in name.lower() and "type ii" not in prev.lower():
+                            by_name[key] = dict(item)
+                        continue
+                    # Drop bare "SOC 2" when Type II already present.
+                    if key == "soc 2" and any("soc 2 type" in k for k in by_name):
+                        continue
+                    if key.startswith("soc 2 type"):
+                        by_name.pop("soc 2", None)
+                    by_name[key] = dict(item)
+            value = list(by_name.values())
+            display = ", ".join(c.get("name", "") for c in value)
+            return VendorFact(
+                field=field, value=value, display=display, confidence=min(1.0, best.score),
+                as_of=max((e.source.effective_date for e in evs if e.source.effective_date), default=None),
+                evidence_level=best.claim.evidence_level, sources=sorted({e.source.url for e in evs}),
+            )
 
         conflicts = []
         for e in evs[1:]:

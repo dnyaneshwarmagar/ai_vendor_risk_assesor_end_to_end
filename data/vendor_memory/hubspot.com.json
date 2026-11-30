@@ -4,30 +4,48 @@
     "https://legal.hubspot.com/dpa": {
       "published_date": "2026-01-15",
       "last_updated": null,
-      "retrieved_at": "2026-11-29"
+      "retrieved_at": "2026-11-30"
     },
     "https://www.hubspot.com/data-centers": {
       "published_date": "2026-01-15",
       "last_updated": null,
-      "retrieved_at": "2026-11-29"
+      "retrieved_at": "2026-11-30"
     },
     "https://www.hubspot.com/security-and-compliance": {
       "published_date": "2026-01-15",
       "last_updated": null,
-      "retrieved_at": "2026-11-29"
+      "retrieved_at": "2026-11-30"
     },
     "https://www.hubspot.com/products/single-sign-on": {
       "published_date": "2026-01-15",
       "last_updated": null,
-      "retrieved_at": "2026-11-29"
+      "retrieved_at": "2026-11-30"
     },
     "https://trust.hubspot.com/": {
       "published_date": "2026-01-15",
       "last_updated": null,
-      "retrieved_at": "2026-11-29"
+      "retrieved_at": "2026-11-30"
+    },
+    "https://trust.hubspot.com/subprocessors": {
+      "published_date": "2021-11-30",
+      "last_updated": null,
+      "retrieved_at": "2026-11-30"
+    },
+    "https://www.hubspot.com/security": {
+      "published_date": "2026-03-06",
+      "last_updated": null,
+      "retrieved_at": "2026-11-30"
+    },
+    "https://www.hubspot.com/privacy": {
+      "published_date": "2026-09-16",
+      "last_updated": null,
+      "retrieved_at": "2026-11-30"
     }
   },
   "rejected_hosts": [],
-  "quarantined_hosts": [],
-  "last_run": "2026-11-29T14:28:35.955223+00:00"
+  "quarantined_hosts": [
+    "trust.hubspot.com",
+    "www.hubspot.com"
+  ],
+  "last_run": "2026-11-29T23:43:43.881265+00:00"
 }

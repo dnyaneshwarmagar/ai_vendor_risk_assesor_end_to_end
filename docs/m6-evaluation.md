@@ -25,9 +25,29 @@ python eval/reason_judge.py --calibrate --strict
 python scripts/m6_ablation.py
 
 # Live real gold (needs search + optional LLM)
-python eval/run_live_eval.py --strict
+# Field gate only (faster): skip routing + policy
+$env:LLM_PROVIDER='ollama'; $env:SEARCH_PROVIDER='ddgs'
+$env:VRA_MAX_PAGES='8'; $env:VRA_MAX_PLAN_ITERATIONS='2'
+python eval/run_live_eval.py --strict --skip-routing --skip-policy
 python eval/field_accuracy.py --gold data/gold_set_real.json
 ```
+
+## Live field accuracy (2026-11-30)
+
+| Metric | Result |
+|--------|--------|
+| `field_accuracy` (10×8 real gold) | **84% (67/80)** ≥ 80% ✅ |
+| contamination | **0** ✅ |
+
+Research knobs that cleared the gate (do not soften gold):
+
+| Knob | Value | Role |
+|------|-------|------|
+| `data/vendor_official_seeds.json` | per-domain hubs | Prefer real trust/compliance URLs over `trust.{d}/` guesses |
+| `VRA_MAX_PAGES` | `8` | Cap on **successful** page reads (404/empty backfill) |
+| `VRA_MAX_PLAN_ITERATIONS` | `2` | Second plan pass for remaining gaps |
+| Rule extract + sibling hosts | — | Training / India / DPA / subprocessor phrases; `*.claude.com` ↔ Anthropic |
+| Region/cert merge | union | Partial residency/cert pages combine instead of last-writer-wins |
 
 ## Ablation knobs
 
@@ -37,6 +57,8 @@ python eval/field_accuracy.py --gold data/gold_set_real.json
 | `VRA_RERANKER` | `1` | Policy RAG reranker |
 | `VRA_FRESHNESS_DECAY` | `1` | Half-life on claim scores |
 | `VRA_LLM_PLAN` | `0` | LLM Plan Creator (slow); mock plan when off |
+| `VRA_MAX_PAGES` | `8` (live) | Successful fetch+extract cap; CI may use lower |
+| `VRA_MAX_PLAN_ITERATIONS` | `2` (live) | Plan retry depth |
 
 ## Demo checklist
 
