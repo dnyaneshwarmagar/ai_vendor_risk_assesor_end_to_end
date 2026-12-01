@@ -1,24 +1,25 @@
-"""Vendor research (offline): identity gate, injection quarantine, rumours, duplicates, freshness, merging."""
+"""Vendor research (corpus fixtures): identity gate, injection, rumours, duplicates, freshness, merging."""
 from datetime import date
 
 import pytest
 
-from assessor.vendor_research import VendorResearcher, freshness, scan_injection
+from assessor.vendor_research import freshness, scan_injection
+from tests.support.corpus_research import research_from_corpus
 
 
 @pytest.fixture(scope="module")
 def ledgerlens():
-    return VendorResearcher().research("LedgerLens AI")
+    return research_from_corpus("LedgerLens AI")
 
 
 @pytest.fixture(scope="module")
 def quilldesk():
-    return VendorResearcher().research("QuillDesk")
+    return research_from_corpus("QuillDesk")
 
 
 @pytest.fixture(scope="module")
 def parakeet():
-    return VendorResearcher().research("Parakeet Translate")
+    return research_from_corpus("Parakeet Translate")
 
 
 def test_injection_patterns():
@@ -30,7 +31,7 @@ def test_injection_patterns():
 def test_freshness_decay():
     as_of = date(2026, 11, 1)
     assert freshness("subprocessors", date(2026, 11, 1), as_of) == 1.0
-    assert freshness("subprocessors", date(2026, 5, 4), as_of) == pytest.approx(0.5, abs=0.01)   # one half-life (180d)
+    assert freshness("subprocessors", date(2026, 5, 4), as_of) == pytest.approx(0.5, abs=0.01)
     assert freshness("subprocessors", None, as_of) == 0.5
 
 
@@ -56,14 +57,14 @@ def test_forum_rumour_dropped(ledgerlens):
 def test_stale_official_page_loses_to_fresh_trust_center(ledgerlens):
     certs = ledgerlens.facts["security_certifications"]
     assert any(c["name"] == "SOC 2 Type II" and c["status"] == "certified" for c in certs.value)
-    assert any("security-old" in c for c in certs.conflicts)   # the 2024 page is recorded as a conflict, not lost
+    assert any("security-old" in c for c in certs.conflicts)
     assert ledgerlens.facts["sso_saml"].value == "paid_plans"
 
 
 def test_incident_corroborated_and_merged_once(ledgerlens):
     inc = ledgerlens.facts["security_incidents"]
     assert len(inc.value) == 1 and inc.value[0]["postmortem_published"] is True
-    assert len(inc.sources) == 2   # official post-mortem + press coverage
+    assert len(inc.sources) == 2
 
 
 def test_syndicated_copy_is_not_corroboration(quilldesk):

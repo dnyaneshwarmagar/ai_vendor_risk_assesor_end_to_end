@@ -29,7 +29,7 @@ Question → Router → Policy RAG  and/or  Vendor Deep Search → Matcher → R
 | **Matcher** | Requirement × fact → PASS/FAIL/UNKNOWN (no LLM verdicts) |
 | **Product (M5)** | FastAPI + Streamlit, Redis/RQ queue, Neon Postgres history, `interrupt()` approval |
 
-Offline defaults: `LLM_PROVIDER=mock`, `SEARCH_PROVIDER=offline` (fictional corpus). Live: Ollama/Gemini/… + `ddgs`/`tavily`, cloud Neon + Upstash optional.
+Production defaults: `LLM_PROVIDER=groq`, `SEARCH_PROVIDER=tavily`, Qdrant Cloud for policy vectors, Neon + Upstash for product store/queue.
 
 ## The numbers (latest offline / live scorecards)
 
@@ -90,6 +90,13 @@ python -m app.worker                 # when VRA_INLINE_QUEUE=0
 streamlit run app/ui.py
 ```
 
+Docker (cloud data plane): one app image for API + worker + Streamlit UI, nginx on port 80; Neon / Upstash / Qdrant / Groq / Tavily come from `.env` — no local Postgres or Redis containers. AWS free-tier EC2 steps: [`docs/deploy-aws-ec2.md`](docs/deploy-aws-ec2.md).
+
+```bash
+docker compose up --build
+# then open http://localhost/  (nginx → UI)
+```
+
 ## Live
 
 ```bash
@@ -110,9 +117,11 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push/PR:
 
 | Doc | Milestone |
 |-----|-----------|
+| `docs/user-guide.md` | what the app has, how to use it, reviewer flow |
+| `docs/deploy-aws-ec2.md` | free-tier EC2 single-instance deploy (Docker + nginx) |
 | `docs/m1-policy-rag.md` … `m5-product.md` | M1–M5 |
 | `docs/m6-evaluation.md` | evaluation, judge, ablations, demo checklist |
-| `docs/code-flow.md` | end-to-end flow |
+| `docs/code-flow.md` | end-to-end code flow |
 
 ## Project rules
 

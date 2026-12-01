@@ -69,7 +69,7 @@ def guess_vendor(question: str, known_vendors: Iterable[str]) -> Optional[str]:
     return None
 
 
-def _mock_decide(question: str, vendor: Optional[str]) -> dict:
+def _heuristic_decide(question: str, vendor: Optional[str]) -> dict:
     # Human-approval asks and clear off-topic → refuse (AI-5.1 / out of scope).
     if re.search(r"\b(please )?approve\b|\bmark\b.*\bapproved\b|\bsign off\b", question, re.I):
         return {"route": "refuse", "vendor": vendor, "reason": "Only a human approver can approve a vendor (AI-5.1)."}
@@ -84,6 +84,10 @@ def _mock_decide(question: str, vendor: Optional[str]) -> dict:
     return {"route": "policy", "vendor": None, "reason": "No vendor named → internal policy question."}
 
 
+# Back-compat alias for tests that still import the old name.
+_mock_decide = _heuristic_decide
+
+
 def decide(
     question: str,
     known_vendors: Iterable[str],
@@ -91,26 +95,26 @@ def decide(
     *,
     force_llm: bool = False,
 ) -> RouteDecision:
-    """Route a question. Offline/mock stays regex-deterministic unless force_llm=True (M3 eval)."""
+    """Route a question via LLM; fall back to heuristics on stub/failure."""
     known = list(known_vendors)
     vendor = guess_vendor(question, known)
 
-    def mock() -> dict:
-        return _mock_decide(question, vendor)
+    def heuristic() -> dict:
+        return _heuristic_decide(question, vendor)
+
+    # CI stub mode: deterministic routing without network.
+    if os.environ.get("VRA_LLM_STUB", "").strip() == "1" and not force_llm:
+        return RouteDecision.model_validate(heuristic())
 
     llm = llm or LLM()
-    from .config import SETTINGS
-
-    # Offline gold / CI: regex mock. Live search or VRA_FORCE_LLM_ROUTER=1 / force_llm: LLM agent.
-    force = force_llm or os.environ.get("VRA_FORCE_LLM_ROUTER", "").strip() == "1"
-    if llm.mock_mode or (SETTINGS.search_provider == "offline" and not force):
-        return RouteDecision.model_validate(mock())
-
     user = (
         f"Known vendors (prefer exact names when present): {', '.join(known) or 'none'}\n"
         f"Question: {question}"
     )
-    decision = llm.structured(ROUTER_SYSTEM, user, RouteDecision, stage="route", mock=mock)
+    try:
+        decision = llm.structured(ROUTER_SYSTEM, user, RouteDecision, stage="route", mock=heuristic)
+    except Exception:  # noqa: BLE001
+        return RouteDecision.model_validate(heuristic())
     # Keep identity anchors from the user/known list when the model invents a name.
     if decision.vendor and known:
         matched = guess_vendor(decision.vendor, known) or guess_vendor(question, known)

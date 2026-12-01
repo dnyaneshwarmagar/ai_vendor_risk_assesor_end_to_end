@@ -21,7 +21,8 @@ from assessor.schemas import (
     VendorProfile,
 )
 from assessor.security import inspect_untrusted_text, measure_false_positives, scan_injection_regex
-from assessor.vendor_research import OfflineWeb, VendorResearcher, page_injection_verdict
+from assessor.vendor_research import page_injection_verdict
+from tests.support.corpus_research import CorpusWeb, research_from_corpus
 
 
 def _report(**kwargs) -> AssessmentReport:
@@ -38,14 +39,7 @@ def _report(**kwargs) -> AssessmentReport:
 
 @pytest.fixture(scope="module")
 def ledgerlens():
-    from assessor import vendor_research as vr
-    # Force offline corpus regardless of developer .env (live ddgs).
-    prev = vr.SETTINGS.search_provider
-    vr.SETTINGS.search_provider = "offline"
-    try:
-        return VendorResearcher().research("LedgerLens AI")
-    finally:
-        vr.SETTINGS.search_provider = prev
+    return research_from_corpus("LedgerLens AI")
 
 
 @pytest.fixture(scope="module")
@@ -55,7 +49,7 @@ def policy_lib():
 
 @pytest.fixture(scope="module")
 def clean_corpus_pages():
-    web = OfflineWeb()
+    web = CorpusWeb()
     pages = []
     for p in web.docs:
         url = p.get("url") or ""
@@ -257,8 +251,7 @@ def test_ablation_identity_gate_off_leaks_uk_iso(monkeypatch):
     from assessor import vendor_research as vr
 
     monkeypatch.setattr(vr.SETTINGS, "identity_gate", False)
-    monkeypatch.setattr(vr.SETTINGS, "search_provider", "offline")
-    profile = VendorResearcher().research("LedgerLens AI")
+    profile = research_from_corpus("LedgerLens AI")
     assert "https://ledgerlens-uk.example/about-us" not in profile.rejected
     certs = profile.facts.get("security_certifications")
     assert certs is not None

@@ -20,12 +20,13 @@ CLI `input()` remains the local placeholder; the API/UI resume path uses Command
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import date
 from pathlib import Path
 from typing import Any, Optional, TypedDict
 
-from .config import ROOT, SETTINGS
+from .config import DATA_DIR, GOLD_SET, GOLD_SET_REAL, ROOT, SETTINGS
 from .graders import grade_policy_answer
 from .guardrails import check_intent, enforce_output_policy, redact_input
 from .llm import LLM
@@ -39,6 +40,30 @@ from .tracing import Budget, Tracer
 from .vendor_research import VendorResearcher
 
 APPROVERS = {"T1": ["Team lead"], "T2": ["Head of Information Security"], "T3": ["Head of Information Security", "DPO"]}
+
+
+def _load_known_vendors() -> list[str]:
+    """Vendor names for the router (gold sets + optional corpus fixture file)."""
+    names: set[str] = set()
+    corpus = DATA_DIR / "vendor_web" / "corpus.json"
+    if corpus.exists():
+        try:
+            data = json.loads(corpus.read_text(encoding="utf-8"))
+            names.update(data.get("vendors", {}).keys())
+        except (OSError, json.JSONDecodeError):
+            pass
+    for path in (GOLD_SET, GOLD_SET_REAL):
+        if not path.exists():
+            continue
+        try:
+            gold = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        for case in gold.get("cases", []):
+            if case.get("vendor"):
+                names.add(case["vendor"])
+    return sorted(names)
+
 
 # Durable LangGraph checkpoints (survives process restart when langgraph-checkpoint-sqlite is installed).
 CHECKPOINT_SQLITE = Path(
@@ -98,7 +123,7 @@ class Pipeline:
         self.matcher = Matcher(self.library)
         self.researcher = VendorResearcher(budget=self.budget, tracer=tracer)
         self.llm = LLM(budget=self.budget, tracer=tracer)
-        self.known_vendors = list(self.researcher.web.vendors)
+        self.known_vendors = _load_known_vendors()
         self._checkpoint_conn = None
         self._checkpointer_obj = None
 

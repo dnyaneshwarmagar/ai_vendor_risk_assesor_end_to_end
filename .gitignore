@@ -1,28 +1,49 @@
 # secrets — never commit
 .env
+.env.*
+!.env.example
 *.key
+*.pem
 
 # python
 __pycache__/
 *.py[cod]
+*$py.class
 .venv/
 venv/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
 *.egg-info/
+dist/
+build/
+*.egg
 
-# run outputs
+# run outputs / caches
 runs/
 reports/
 logs/
+cached_pages/
+data/vendor_memory/
 
-# M5 local stores
+# M5 local stores / checkpoints
 data/assessor.db
 data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
 data/test_*.db
 data/test_*.sqlite
 
-# editors / OS
+# editors / OS / tooling
 .vscode/
 .idea/
+.cursor/
+.streamlit/secrets.toml
 .DS_Store
 Thumbs.db
+
+# reference course dumps (not part of this app)
+other_three_sub_projects/

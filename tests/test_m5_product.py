@@ -6,9 +6,13 @@ import os
 
 import pytest
 
-# Force offline + inline before app imports settings/db paths used in tests.
-os.environ["LLM_PROVIDER"] = "mock"
-os.environ["SEARCH_PROVIDER"] = "offline"
+# Stub LLM + inline queue before app imports.
+os.environ["VRA_LLM_STUB"] = "1"
+os.environ["LLM_PROVIDER"] = "groq"
+os.environ["GROQ_API_KEY"] = "test-stub"
+os.environ["SEARCH_PROVIDER"] = "tavily"
+os.environ["TAVILY_API_KEY"] = "test-stub"
+os.environ["QDRANT_URL"] = ":memory:"
 os.environ["VRA_INLINE_QUEUE"] = "1"
 os.environ["DATABASE_URL"] = ""
 os.environ["VRA_SQLITE_PATH"] = str(
@@ -51,8 +55,13 @@ def test_assessment_pauses_then_approve_survives_new_pipeline(monkeypatch):
     from app import db
     from app.worker import resume_assessment_job, run_assessment_job
 
-    monkeypatch.setattr(vr.SETTINGS, "search_provider", "offline")
-    monkeypatch.setattr(vr.SETTINGS, "llm_provider", "mock")
+    from tests.support.corpus_research import research_from_corpus
+
+    monkeypatch.setattr(
+        vr.VendorResearcher,
+        "research",
+        lambda self, vendor, official_domain=None: research_from_corpus(vendor, official_domain=official_domain),
+    )
 
     db.migrate()
     run_id = "test-m5-ledger-001"

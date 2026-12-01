@@ -293,7 +293,7 @@ class PolicyLibrary:
         text = f"{label}: " + " ".join(best) + f"  (source: {top.title}, v{top.version})"
         return PolicyAnswer(question=question, answer=text, citations=hits, mode="extractive")
 
-    def _grounded_ollama(self, question: str, hits: list[PolicyHit], llm, *, strict: bool = False) -> PolicyAnswer:
+    def _grounded_llm(self, question: str, hits: list[PolicyHit], llm, *, strict: bool = False) -> PolicyAnswer:
         from rag_core.prompts import ABSTAIN, format_sources, user_prompt
 
         sources = []
@@ -366,14 +366,13 @@ class PolicyLibrary:
                                 answer="I could not find this in the policy documents you have access to. "
                                        "If it concerns the Approved Vendor List, ask Procurement.")
 
-        use_llm = False
-        if llm is not None and not getattr(llm, "mock_mode", True):
-            use_llm = True
-        elif llm is None and SETTINGS.llm_provider != "mock":
+        import os
+        # Stub CI / missing credentials → extractive (deterministic).
+        use_llm = os.environ.get("VRA_LLM_STUB", "").strip() != "1"
+        if use_llm and llm is None:
             try:
                 from .llm import LLM
                 llm = LLM()
-                use_llm = not llm.mock_mode
             except Exception:  # noqa: BLE001
                 use_llm = False
 
@@ -382,7 +381,7 @@ class PolicyLibrary:
 
         from .graders import grade_grounded, grade_relevance
 
-        pa = self._grounded_ollama(question, hits, llm, strict=False)
+        pa = self._grounded_llm(question, hits, llm, strict=False)
         if pa.abstained:
             return self._extractive(question, hits)
 
@@ -396,7 +395,7 @@ class PolicyLibrary:
                                       include_draft=include_draft, k=8)
             if wide:
                 hits = wide
-                pa = self._grounded_ollama(question, hits, llm, strict=False)
+                pa = self._grounded_llm(question, hits, llm, strict=False)
                 if pa.abstained:
                     return self._extractive(question, hits)
                 ctx = "\n\n".join(h.text for h in pa.citations)
@@ -416,7 +415,7 @@ class PolicyLibrary:
 
         # Retry 2: not grounded → regenerate once with a stricter prompt, then abstain.
         if not ground.verdict:
-            pa = self._grounded_ollama(question, hits, llm, strict=True)
+            pa = self._grounded_llm(question, hits, llm, strict=True)
             if pa.abstained:
                 return pa
             ctx = "\n\n".join(h.text for h in pa.citations)

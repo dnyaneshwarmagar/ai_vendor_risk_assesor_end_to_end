@@ -106,6 +106,10 @@ def _enqueue_assess(payload: dict) -> None:
 
 @app.on_event("startup")
 def _startup() -> None:
+    # Fail fast if production providers/keys are missing (skipped when VRA_LLM_STUB=1 for tests).
+    import os
+    if os.environ.get("VRA_LLM_STUB", "").strip() != "1":
+        SETTINGS.validate_runtime()
     db.migrate()
 
 

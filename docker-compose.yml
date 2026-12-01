@@ -1,49 +1,60 @@
-# Milestone 5 — Redis + Postgres for queued assessments and durable history.
-# SQLite works without Docker for local demos (default when DATABASE_URL is empty).
+# Single-host production shape (e.g. free-tier EC2): one app image × api + worker + ui, nginx on :80.
+# Data plane stays in the cloud — Neon, Upstash, Qdrant, Groq, Tavily via .env.
+# Do not publish 8000/8501 on the host; only nginx is public.
 services:
-  db:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_USER: vra
-      POSTGRES_PASSWORD: vra
-      POSTGRES_DB: vendor_risk
-    ports:
-      - "5433:5432"
-    volumes:
-      - vra_pg:/var/lib/postgresql/data
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-
   api:
     build: .
     command: uvicorn app.api:app --host 0.0.0.0 --port 8000
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: postgresql://vra:vra@db:5432/vendor_risk
-      REDIS_URL: redis://redis:6379/0
       QUEUE_NAME: assess
-      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
-      SEARCH_PROVIDER: ${SEARCH_PROVIDER:-offline}
-    ports:
-      - "8000:8000"
-    depends_on:
-      - db
-      - redis
+      LLM_PROVIDER: groq
+      SEARCH_PROVIDER: tavily
+      VRA_INLINE_QUEUE: "0"
+    expose:
+      - "8000"
+    restart: unless-stopped
 
   worker:
     build: .
     command: python -m app.worker
+    env_file:
+      - .env
     environment:
-      DATABASE_URL: postgresql://vra:vra@db:5432/vendor_risk
-      REDIS_URL: redis://redis:6379/0
       QUEUE_NAME: assess
-      LLM_PROVIDER: ${LLM_PROVIDER:-mock}
-      SEARCH_PROVIDER: ${SEARCH_PROVIDER:-offline}
-    depends_on:
-      - db
-      - redis
+      LLM_PROVIDER: groq
+      SEARCH_PROVIDER: tavily
+      VRA_INLINE_QUEUE: "0"
+    restart: unless-stopped
 
-volumes:
-  vra_pg:
+  ui:
+    build: .
+    command: >
+      streamlit run app/ui.py
+      --server.port 8501
+      --server.address 0.0.0.0
+      --server.headless true
+      --browser.gatherUsageStats false
+    env_file:
+      - .env
+    environment:
+      VRA_API_BASE: http://api:8000
+      LLM_PROVIDER: groq
+      SEARCH_PROVIDER: tavily
+    expose:
+      - "8501"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - ui
+      - api
+    restart: unless-stopped

@@ -1,19 +1,14 @@
 """
-llm.py — one small wrapper around "an LLM", copied in spirit from the Deep Search course (deepsearch/llm.py).
+llm.py — OpenAI-compatible LLM client (Groq by default).
 
-Two modes:
-* mock (default): no network. Every call site passes a `mock=` function that produces the answer with
-  simple rules, so the whole project runs offline and the tests are repeatable.
-* live: any OpenAI-compatible provider. Set LLM_PROVIDER in .env (see .env.example).
-
-The method that matters is `structured()`: ask for JSON, validate it with a Pydantic schema, and if
-validation fails send the error back and ask the model to repair its output. This validate → repair loop
-is what turns fragile LLM output into a contract (Deep Search Module 4, Lab 2).
+Production always uses a live provider. Set VRA_LLM_STUB=1 in tests to use optional
+`mock=` callables without network (not a production LLM_PROVIDER).
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Callable, Type, TypeVar
 
@@ -42,41 +37,44 @@ def _extract_json(text: str) -> str:
     return text
 
 
+def _stub_enabled() -> bool:
+    return os.environ.get("VRA_LLM_STUB", "").strip() == "1"
+
+
 class LLM:
     def __init__(self, budget: Budget | None = None, tracer: Tracer | None = None, model: str | None = None, role: str = "main"):
         self.budget = budget or Budget()
         self.tracer = tracer
         self.provider = SETTINGS.llm_provider
-        self.mock_mode = self.provider == "mock"
         self.role = role
+        self._force_stub = _stub_enabled()
+        self.mock_mode = self._force_stub  # getattr compatibility for older call sites
         self._client = None
-        if self.mock_mode:
-            self.model = "mock-llm"
-        else:
-            cfg = SETTINGS.resolved_llm()
-            self.model = model or cfg["model"]
-            try:
-                from openai import OpenAI
-            except ImportError as exc:  # pragma: no cover
-                raise LLMError("Live mode needs the openai package: pip install openai") from exc
-            # Keep timeouts tight for local Ollama — long stalls were dominating live research.
-            self._client = OpenAI(api_key=cfg["api_key"], base_url=cfg["base_url"], timeout=45, max_retries=1)
+        if self._force_stub:
+            self.model = model or "stub-llm"
+            return
+        cfg = SETTINGS.resolved_llm()
+        self.model = model or cfg["model"]
+        try:
+            from openai import OpenAI
+        except ImportError as exc:  # pragma: no cover
+            raise LLMError("Live mode needs the openai package: pip install openai") from exc
+        self._client = OpenAI(api_key=cfg["api_key"], base_url=cfg["base_url"], timeout=45, max_retries=1)
 
     @classmethod
     def small(cls, budget: Budget | None = None, tracer: Tracer | None = None) -> "LLM":
-        """A cheaper model for simple, high-volume jobs such as claim extraction (model routing, Deep Search Module 9)."""
+        """Cheaper/smaller model for high-volume jobs (claim extraction, identity)."""
         return cls(budget=budget, tracer=tracer, model=SETTINGS.llm_small_model or None, role="small")
 
-    # ------------------------------------------------------------------
     def chat(self, system: str, user: str, *, stage: str = "llm", json_mode: bool = False,
              mock: Callable[[], str] | None = None) -> str:
-        if self.mock_mode:
+        if self._force_stub:
             if mock is None:
-                raise LLMError(f"Stage {stage!r} has no mock implementation. Set LLM_PROVIDER to a real provider or add a mock.")
+                raise LLMError(f"Stage {stage!r}: VRA_LLM_STUB=1 requires a mock= callable.")
             out = mock()
             self.budget.charge(estimate_tokens(system + user), estimate_tokens(out))
             if self.tracer:
-                self.tracer.event("llm", llm_stage=stage, model=self.model, mock=True)
+                self.tracer.event("llm", llm_stage=stage, model=self.model, stub=True)
             return out
 
         kwargs: dict = {"model": self.model,
@@ -87,7 +85,11 @@ class LLM:
             kwargs["response_format"] = {"type": "json_object"}
         try:
             resp = self._client.chat.completions.create(**kwargs)  # type: ignore[union-attr]
-        except Exception as exc:  # noqa: BLE001 — surface provider errors with a hint
+        except Exception as exc:  # noqa: BLE001
+            if mock is not None:
+                out = mock()
+                self.budget.charge(estimate_tokens(system + user), estimate_tokens(out))
+                return out
             raise LLMError(f"LLM call failed at stage {stage!r}: {exc}") from exc
         text = resp.choices[0].message.content or ""
         usage = getattr(resp, "usage", None)
@@ -101,13 +103,13 @@ class LLM:
     def structured(self, system: str, user: str, schema: Type[T], *, stage: str = "llm",
                    mock: Callable[[], dict] | None = None, max_repairs: int = 2) -> T:
         """Ask for JSON matching `schema`; validate; repair on failure."""
-        if self.mock_mode:
+        if self._force_stub:
             if mock is None:
-                raise LLMError(f"Stage {stage!r} has no mock implementation.")
+                raise LLMError(f"Stage {stage!r}: VRA_LLM_STUB=1 requires a mock= callable.")
             data = mock()
             self.budget.charge(estimate_tokens(system + user), estimate_tokens(json.dumps(data, default=str)))
             if self.tracer:
-                self.tracer.event("llm", llm_stage=stage, model=self.model, mock=True, schema=schema.__name__)
+                self.tracer.event("llm", llm_stage=stage, model=self.model, stub=True, schema=schema.__name__)
             return schema.model_validate(data)
 
         schema_hint = json.dumps(schema.model_json_schema(), indent=0)
@@ -115,11 +117,18 @@ class LLM:
         prompt = user
         last_err = ""
         for attempt in range(max_repairs + 1):
-            raw = self.chat(sys_full, prompt, stage=f"{stage}#{attempt}", json_mode=True)
+            try:
+                raw = self.chat(sys_full, prompt, stage=f"{stage}#{attempt}", json_mode=True)
+            except LLMError:
+                if mock is not None:
+                    return schema.model_validate(mock())
+                raise
             try:
                 return schema.model_validate_json(_extract_json(raw))
             except (ValidationError, ValueError) as exc:
                 last_err = str(exc)
                 prompt = (f"{user}\n\nYour previous answer was not valid:\n{raw[:2000]}\n\n"
                           f"Validation error:\n{last_err[:1500]}\n\nReturn corrected JSON only.")
+        if mock is not None:
+            return schema.model_validate(mock())
         raise LLMError(f"Could not get valid {schema.__name__} after {max_repairs} repairs: {last_err[:300]}")
