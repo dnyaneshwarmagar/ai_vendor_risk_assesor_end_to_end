@@ -10,8 +10,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 
-os.environ.setdefault("LLM_PROVIDER", "mock")
-os.environ.setdefault("SEARCH_PROVIDER", "offline")
+os.environ.setdefault("VRA_LLM_STUB", "1")
+os.environ.setdefault("LLM_PROVIDER", "groq")
+os.environ.setdefault("SEARCH_PROVIDER", "tavily")
+os.environ.setdefault("QDRANT_URL", ":memory:")
 
 
 def test_real_gold_is_ten_by_eight():

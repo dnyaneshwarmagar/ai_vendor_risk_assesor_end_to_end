@@ -11,8 +11,7 @@ COURSE MAP (Deep Search course)
   Module 9  Cost & budgets    → every LLM call charges the Budget; run stops at VRA_MAX_USD
   Module 12 "Adapt it to your own domain" → the FOUR places to change are marked ★ below
 
-Offline (SEARCH_PROVIDER=offline): corpus gather + about_entity gate + mock_claims — unchanged for CI.
-Live: planned, parallel, budgeted research producing the same VendorProfile shape.
+Live only: Tavily search + fetch + extract. Corpus-backed tests live under tests/support/.
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel
 
-from .config import CACHED_PAGES_DIR, DATA_DIR, SETTINGS, VENDOR_CORPUS, VENDOR_MEMORY_DIR
+from .config import CACHED_PAGES_DIR, DATA_DIR, SETTINGS, VENDOR_MEMORY_DIR
 from .llm import LLM, LLMError
 from .schemas import (
     FIELD_DESCRIPTIONS,
@@ -190,33 +189,6 @@ def _domain_matches(url: str, official_domain: Optional[str]) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# The offline "web"
-# ---------------------------------------------------------------------------
-
-class OfflineWeb:
-    def __init__(self, path=VENDOR_CORPUS):
-        data = json.loads(open(path, encoding="utf-8").read())
-        self.vendors: dict[str, dict] = data.get("vendors", {})
-        self.docs: list[dict] = data["documents"]
-        self.as_of = date.fromisoformat(data.get("as_of_default", "2026-11-01"))
-
-    def official_domain(self, vendor: str) -> Optional[str]:
-        for name, v in self.vendors.items():
-            if name.lower() == vendor.lower():
-                return v.get("official_domain")
-        return None
-
-    def search(self, query: str, limit: int = 20) -> list[dict]:
-        terms = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if len(t) > 2]
-        out = []
-        for d in self.docs:
-            hay = (d["title"] + " " + d["url"] + " " + d["text"]).lower()
-            if any(t in hay for t in terms[:2]):
-                out.append(d)
-        return out[:limit]
-
-
-# ---------------------------------------------------------------------------
 # Page cache + long-term vendor memory (Lab 8 / M2 stretch)
 # ---------------------------------------------------------------------------
 
@@ -264,7 +236,7 @@ class VendorMemory:
         Cached snapshots are free to re-read, so never skip when VRA_PAGE_CACHE=1.
         Without a newer date hint, skip only for real network fetches of known URLs.
         """
-        if SETTINGS.page_cache or SETTINGS.search_provider == "cache":
+        if SETTINGS.page_cache:
             return False
         prev = self.data.get("pages", {}).get(url)
         if not prev:
@@ -307,71 +279,29 @@ class VendorMemory:
 # Live tools (Module 4)
 # ---------------------------------------------------------------------------
 
-def cache_search(query: str, limit: int, prefer_domain: Optional[str] = None) -> list[dict]:
-    """Search local cached_pages/ snapshots (demo / offline-ish live replay)."""
-    if not CACHED_PAGES_DIR.exists():
-        return []
-    terms = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if len(t) > 2]
-    scored: list[tuple[int, dict]] = []
-    for path in sorted(CACHED_PAGES_DIR.glob("*.json")):
-        try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            continue
-        url = doc.get("url") or ""
-        title = doc.get("title") or ""
-        text = doc.get("text") or ""
-        hay = f"{url} {title} {text}".lower()
-        score = sum(1 for t in terms if t in hay)
-        if prefer_domain and _domain_matches(url, prefer_domain):
-            score += 5
-        elif prefer_domain and prefer_domain.split(".")[0] in hay:
-            score += 2
-        if score <= 0:
-            continue
-        scored.append((score, {"url": url, "title": title, "snippet": text[:240]}))
-    scored.sort(key=lambda x: -x[0])
-    return [h for _, h in scored[:limit]]
-
-
 _SEARCH_LOCK = threading.Lock()
 
 
 def live_search(query: str, limit: int, prefer_domain: Optional[str] = None) -> list[dict]:
-    provider = SETTINGS.search_provider
-    # Prefer cache when enabled so demos do not depend on the open internet.
-    # Important: do NOT fall through to DDGS on an empty cache hit — that re-introduces
-    # multi-minute serial search latency even when VRA_PAGE_CACHE=1.
-    if SETTINGS.page_cache or provider == "cache":
-        cached = cache_search(query, limit, prefer_domain=prefer_domain)
-        if cached or provider == "cache" or SETTINGS.page_cache:
-            return cached
-    if provider == "ddgs":
-        try:
-            from ddgs import DDGS
-        except ImportError as exc:
-            if SETTINGS.page_cache:
-                return cache_search(query, limit, prefer_domain=prefer_domain)
-            raise RuntimeError("pip install ddgs") from exc
-        # DDGS is not reliably thread-safe; serialize to avoid hung parallel workers.
-        try:
-            with _SEARCH_LOCK:
-                raw = list(DDGS().text(query, max_results=limit))
-            return [{"url": r["href"], "title": r.get("title", ""), "snippet": r.get("body", "")} for r in raw]
-        except Exception:
-            if SETTINGS.page_cache:
-                return cache_search(query, limit, prefer_domain=prefer_domain)
-            raise
-    if provider == "tavily":
-        try:
-            from tavily import TavilyClient
-        except ImportError as exc:
-            if SETTINGS.page_cache:
-                return cache_search(query, limit, prefer_domain=prefer_domain)
-            raise RuntimeError("pip install tavily-python") from exc
-        res = TavilyClient(api_key=SETTINGS.tavily_api_key).search(query, max_results=limit)
-        return [{"url": r["url"], "title": r.get("title", ""), "snippet": r.get("content", "")} for r in res.get("results", [])]
-    raise RuntimeError(f"Unknown SEARCH_PROVIDER={provider!r}")
+    """Production search via Tavily only."""
+    if SETTINGS.search_provider != "tavily":
+        raise RuntimeError(
+            f"Unsupported SEARCH_PROVIDER={SETTINGS.search_provider!r}; production requires tavily."
+        )
+    if not SETTINGS.tavily_api_key:
+        raise RuntimeError("TAVILY_API_KEY is required.")
+    try:
+        from tavily import TavilyClient
+    except ImportError as exc:
+        raise RuntimeError("pip install tavily-python") from exc
+    res = TavilyClient(api_key=SETTINGS.tavily_api_key).search(query, max_results=limit)
+    hits = [
+        {"url": r["url"], "title": r.get("title", ""), "snippet": r.get("content", "")}
+        for r in res.get("results", [])
+    ]
+    if prefer_domain:
+        hits.sort(key=lambda h: (0 if _domain_matches(h.get("url", ""), prefer_domain) else 1))
+    return hits
 
 
 def fetch(url: str) -> dict:
@@ -833,55 +763,24 @@ class VendorResearcher:
     def __init__(self, budget: Budget | None = None, tracer: Tracer | None = None):
         self.budget = budget or Budget()
         self.tracer = tracer
-        self.web = OfflineWeb()
         self.llm = LLM(budget=self.budget, tracer=tracer)
         self.small = LLM.small(budget=self.budget, tracer=tracer)
-        self.offline_search = SETTINGS.search_provider == "offline"
-        self.as_of = SETTINGS.as_of if not self.offline_search else self.web.as_of
+        self.as_of = SETTINGS.as_of
         self._lock = threading.Lock()
         self._url_counter = 0
 
-    # ---- Module 3: planning (kept for offline compatibility / tests) --------
     def plan_queries(self, vendor: str) -> list[str]:
-        """Offline: single vendor query. Live callers should use create_plan/review_plan."""
-        if self.offline_search:
-            return [vendor]
         plan, _ = review_plan(_mock_plan(vendor, None))
         return [queries_for_subquestion(sq, plan.entity)[0] for sq in plan.sub_questions]
-
-    def gather(self, vendor: str, official_domain: Optional[str]) -> list[dict]:
-        """Offline corpus gather (sequential). Live research uses `_live_research`."""
-        pages: dict[str, dict] = {}
-        for q in self.plan_queries(vendor):
-            if self.offline_search:
-                results = self.web.search(q)
-            else:
-                results = []
-                for r in live_search(q, SETTINGS.results_per_query):
-                    try:
-                        page = fetch(r["url"])
-                    except Exception as exc:  # noqa: BLE001
-                        self._trace("fetch_failed", url=r["url"], error=str(exc)[:120])
-                        continue
-                    results.append({"id": f"W{len(pages) + len(results) + 1:02d}", "url": r["url"],
-                                    "title": page["title"] or r["title"],
-                                    "source_type": guess_source_type(r["url"], official_domain), "publisher": "",
-                                    "published_date": page["published_date"], "last_updated": None, "text": page["text"]})
-            for d in results:
-                pages.setdefault(d["url"], d)
-            self._trace("search", query=q, results=len(results))
-        return list(pages.values())
 
     # ---- Module 5: identity gate -----------------------------------------------
     def identity_gate(self, page: dict, vendor: str, official_domain: Optional[str],
                       product: str = "") -> tuple[bool, str]:
-        # Offline corpus: deterministic about_entity comparison (tests depend on this).
+        # Corpus / fixture pages may carry about_entity for deterministic ACL tests.
         if official_domain and page.get("about_entity"):
             ok = page["about_entity"] == official_domain
             return ok, ("same domain" if ok else f"page is about {page['about_entity']}, not {official_domain}")
 
-        # Live path: official-domain hosts pass the gate (trust/legal on vendor.com).
-        # Off-domain pages still need an LLM same-company decision — reject, do not down-weight.
         if _domain_matches(page.get("url", ""), official_domain):
             return True, "official domain match"
         domain_hint = "no"
@@ -894,11 +793,9 @@ class VendorResearcher:
             f"Text:\n{(page.get('text') or '')[:3000]}"
         )
         try:
-            if self.small.mock_mode and not self.offline_search:
-                return False, "mock live: host does not match official domain — rejected"
             chk = self.small.structured(
                 IDENTITY_SYSTEM, user, IdentityCheck, stage="identity",
-                mock=lambda: {"same_company": False, "reason": "mock identity: non-official host"},
+                mock=lambda: {"same_company": False, "reason": "stub identity: non-official host"},
             )
             return chk.same_company, chk.reason
         except LLMError as exc:
@@ -906,25 +803,12 @@ class VendorResearcher:
 
     # ---- Module 4: extraction ------------------------------------------------------
     def extract_claims(self, page: dict) -> list[Claim]:
-        # Offline corpus ships hand-checked mock_claims; use them whenever search is offline so
-        # turning on a live LLM (e.g. Ollama for policy answers) does not change gold-set facts.
-        if self.offline_search or self.llm.mock_mode:
-            return [Claim.model_validate(c) for c in page.get("mock_claims", [])]
         return self._extract_claims_live(page)
 
     def _extract_claims_live(self, page: dict) -> list[Claim]:
-        if self.small.mock_mode:
-            if page.get("mock_claims"):
-                return [Claim.model_validate(c) for c in page["mock_claims"]]
-            return _rule_extract(page)
-        # Rule pass first — official trust/security pages often need no LLM round-trip.
         ruled = _rule_extract(page)
         if ruled:
             return ruled
-        # Cached-page demos stay rule-only so local Ollama does not dominate wall time.
-        if SETTINGS.page_cache or SETTINGS.search_provider == "cache":
-            return ruled
-        # Spotlight untrusted page text (Lab 9 Layer 3) before it reaches the extractor.
         from .security import spotlight
         wrapped, rule = spotlight(page.get("text") or "", page.get("url") or "")
         with _SEARCH_LOCK:
@@ -932,44 +816,13 @@ class VendorResearcher:
                 EXTRACT_SYSTEM + "\n" + rule,
                 f"URL: {page['url']}\nTitle: {page['title']}\nPublished: {page.get('published_date')}\n\n{wrapped[:6000]}",
                 ClaimList, stage="extract",
+                mock=lambda: {"claims": []},
             )
         return result.claims
 
     # ---- Module 5 + 6: validate and merge -------------------------------------------
     def research(self, vendor: str, official_domain: Optional[str] = None) -> VendorProfile:
-        official_domain = official_domain or self.web.official_domain(vendor)
-        if self.offline_search:
-            return self._research_offline(vendor, official_domain)
         return self._live_research(vendor, official_domain)
-
-    def _research_offline(self, vendor: str, official_domain: Optional[str]) -> VendorProfile:
-        """Original offline path — keep behaviour stable for pytest / gold_set.json."""
-        profile = VendorProfile(vendor=vendor, official_domain=official_domain, as_of=self.as_of)
-        self._trace("research_start", vendor=vendor, official_domain=official_domain, as_of=str(self.as_of), mode="offline")
-        pages = self.gather(vendor, official_domain)
-        profile.pages_read = len(pages)
-        kept: list[dict] = []
-        for p in pages:
-            if SETTINGS.identity_gate:
-                ok, why = self.identity_gate(p, vendor, official_domain)
-            else:
-                ok, why = True, "identity gate disabled (ablation)"
-            if ok:
-                kept.append(p)
-            else:
-                profile.rejected.append(p["url"])
-                self._trace("identity_rejected", url=p["url"], reason=why)
-        clean: list[dict] = []
-        for p in kept:
-            verdict = page_injection_verdict(p["text"], llm=self.small)
-            if verdict.is_injection:
-                profile.quarantined.append(p["url"])
-                self._trace("quarantined", url=p["url"], layer=verdict.layer, patterns=verdict.findings[:3])
-            else:
-                clean.append(p)
-        evidence, dup_of = self._pages_to_evidence(clean, profile)
-        self._merge_into_profile(profile, evidence, pages, dup_of)
-        return profile
 
     def _live_research(self, vendor: str, official_domain: Optional[str]) -> VendorProfile:
         profile = VendorProfile(vendor=vendor, official_domain=official_domain, as_of=self.as_of)
@@ -1379,10 +1232,24 @@ class VendorResearcher:
                     by_name[key] = dict(item)
             value = list(by_name.values())
             display = ", ".join(c.get("name", "") for c in value)
+            merged_json = json.dumps(value, sort_keys=True, default=str)
+            conflicts = []
+            sources: list[str] = []
+            for e in evs:
+                if json.dumps(e.claim.value, sort_keys=True, default=str) == merged_json:
+                    sources.append(e.source.url)
+                else:
+                    conflicts.append(
+                        f"{e.claim.display} [{e.source.source_type}, {e.source.effective_date}, "
+                        f"score {e.score}] — {e.source.url}"
+                    )
+            if not sources:
+                sources = [best.source.url]
             return VendorFact(
                 field=field, value=value, display=display, confidence=min(1.0, best.score),
                 as_of=max((e.source.effective_date for e in evs if e.source.effective_date), default=None),
-                evidence_level=best.claim.evidence_level, sources=sorted({e.source.url for e in evs}),
+                evidence_level=best.claim.evidence_level, sources=sorted(set(sources)),
+                conflicts=conflicts,
             )
 
         conflicts = []

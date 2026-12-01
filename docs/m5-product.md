@@ -2,6 +2,8 @@
 
 Deep Search Module 12 / Lab 12 · Production RAG Modules 04, 12, 13
 
+Reviewer-facing walkthrough (what it includes, UI steps, user flow): [`user-guide.md`](user-guide.md).
+
 ## Goal
 
 A reviewer who has never seen the code can assess a vendor from the UI, read why each verdict was given, send vendor questions, and record a decision that **survives a server restart**.

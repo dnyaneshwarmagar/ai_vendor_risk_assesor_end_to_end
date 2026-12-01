@@ -1,0 +1,3 @@
+# Dev / CI extras (not required in production image).
+-r requirements.txt
+pytest>=8

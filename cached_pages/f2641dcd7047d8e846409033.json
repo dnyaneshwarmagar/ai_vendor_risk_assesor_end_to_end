@@ -1,7 +1,0 @@
-{
-  "url": "https://trust.anthropic.com/",
-  "title": "Anthropic Trust Center",
-  "published_date": "2026-11-25",
-  "text": " Anthropic Trust Center (function() { var manifestPreload = document.createElement('link'); manifestPreload.rel = 'preload'; manifestPreload.as = 'fetch'; manifestPreload.type = \"application/json\"; manifestPreload.crossOrigin = \"anonymous\"; manifestPreload.href = \"https://assets.vanta.com/static/signature-manifest.7b348b4c8503383b9ae4df2d37d104da0fd89ca9.json\"; document.head.appendChild(manifestPreload); var externalScripts = [{\"src\":\"https://assets.vanta.com/static/index-trust-report-Dh8JFMun.js\",\"integrity\":\"sha384-TulZd4S5YCNURJVxvKH7Wm6c27JVtxfqAlVAHkOjw+N3hDO9oNFJ/cgjjCxuJO/n\",\"type\":\"module\"}]; for (var scriptIdx = 0; scriptIdx ",
-  "cached_at": "2026-11-29T14:30:58.320314+00:00"
-}

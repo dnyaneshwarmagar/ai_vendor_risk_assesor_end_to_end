@@ -8,7 +8,8 @@ Each module maps to one chapter of the course:
     cleaning.py        Chapter 5  - cleaning extracted text
     chunking.py        Chapter 6  - seven chunking strategies
     embeddings.py      Chapter 7  - embedding models behind one interface
-    vectorstore.py     Chapter 8  - exact vector search with metadata filters
+    vectorstore.py     Chapter 8  - filter DSL (+ legacy in-memory store)
+    qdrant_store.py    Chapter 8  - Qdrant dense vectors + payload pre-filters
     bm25.py            Chapter 8  - keyword search (BM25) written from scratch
     hybrid.py          Chapter 8  - hybrid retrieval, min-max fusion and RRF
     query_transform.py Chapter 8  - multi-query, HyDE, rewriting, self-query, routing

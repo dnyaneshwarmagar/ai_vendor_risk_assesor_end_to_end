@@ -13,6 +13,8 @@ are unbounded (2, 9, 17...). Adding them directly lets BM25 dominate. RRF ignore
 scores and uses only the RANK of each chunk in each list:
 
     RRF(chunk) = sum over lists of 1 / (k + rank)      with k = 60 (Cormack et al., 2009)
+
+Dense vectors live in Qdrant; BM25 stays local over an in-process chunk mirror.
 """
 from __future__ import annotations
 
@@ -23,7 +25,8 @@ import numpy as np
 from .bm25 import BM25
 from .documents import Chunk
 from .embeddings import Embedder, fingerprint
-from .vectorstore import InMemoryVectorStore
+from .qdrant_store import QdrantVectorStore
+from .vectorstore import matches
 
 
 @dataclass
@@ -57,7 +60,7 @@ def minmax(scores: dict[str, float]) -> dict[str, float]:
 class HybridRetriever:
     def __init__(self, embedder: Embedder, chunks: list[Chunk] | None = None):
         self.embedder = embedder
-        self.store = InMemoryVectorStore(embedder.dim, fingerprint(embedder))
+        self.store = QdrantVectorStore(embedder.dim, fingerprint(embedder))
         self.bm25: BM25 | None = None
         if chunks:
             self.index(chunks)
@@ -74,44 +77,59 @@ class HybridRetriever:
     def retrieve(self, query: str, k: int = 5, mode: str = "hybrid", where: dict | None = None,
                  candidates: int = 30, alpha: float = 0.5, rrf_k: int = 60,
                  query_vector: np.ndarray | None = None) -> list[Hit]:
-        allowed = self.store.allowed_indices(where)
-        if len(allowed) == 0:
+        if self.bm25 is None or not self.store.chunks:
             return []
-        qv = query_vector if query_vector is not None else self.embedder.embed_query(query)
-        vec_all = self.store.vectors[allowed] @ qv
-        vec_scores = {int(i): float(s) for i, s in zip(allowed, vec_all)}
-        vec_rank = sorted(vec_scores, key=lambda i: -vec_scores[i])[:candidates]
-        bm_list = self.bm25.search(query, k=candidates, allowed=allowed.tolist())
-        bm_scores = {i: s for i, s in bm_list}
-        bm_rank = [i for i, _ in bm_list]
+        allowed = [i for i, c in enumerate(self.store.chunks) if matches(c.metadata, where)]
+        if not allowed:
+            return []
 
-        def hit(i: int, score: float) -> Hit:
+        qv = query_vector if query_vector is not None else self.embedder.embed_query(query)
+        vec_hits = self.store.search(qv, k=candidates, where=where)
+        vec_scores = {c.chunk_id: float(s) for c, s in vec_hits}
+        vec_rank = [c.chunk_id for c, _ in vec_hits]
+
+        bm_list = self.bm25.search(query, k=candidates, allowed=allowed)
+        bm_scores = {self.store.chunks[i].chunk_id: s for i, s in bm_list}
+        bm_rank = [self.store.chunks[i].chunk_id for i, _ in bm_list]
+
+        by_id = {c.chunk_id: (i, c) for i, c in enumerate(self.store.chunks)}
+
+        def hit(cid: str, score: float) -> Hit:
+            i, chunk = by_id[cid]
             ranks = {}
-            if i in vec_rank:
-                ranks["vector"] = vec_rank.index(i) + 1
-            if i in bm_rank:
-                ranks["bm25"] = bm_rank.index(i) + 1
-            return Hit(self.store.chunks[i], score, vec_scores.get(i),
-                       bm_scores.get(i, self.bm25.score(query, i)), ranks)
+            if cid in vec_rank:
+                ranks["vector"] = vec_rank.index(cid) + 1
+            if cid in bm_rank:
+                ranks["bm25"] = bm_rank.index(cid) + 1
+            return Hit(
+                chunk,
+                score,
+                vec_scores.get(cid),
+                bm_scores.get(cid, self.bm25.score(query, i)),
+                ranks,
+            )
 
         if mode == "vector":
-            order = [(i, vec_scores[i]) for i in vec_rank]
+            order = [(cid, vec_scores[cid]) for cid in vec_rank]
         elif mode == "bm25":
-            order = [(i, s) for i, s in bm_list]
+            order = [(cid, bm_scores[cid]) for cid in bm_rank]
         elif mode in {"weighted_naive", "weighted_minmax"}:
             union = set(vec_rank) | set(bm_rank)
-            v = {i: vec_scores[i] for i in union}
-            b = {i: bm_scores.get(i, self.bm25.score(query, i)) for i in union}
+            v = {cid: vec_scores.get(cid, 0.0) for cid in union}
+            b = {
+                cid: bm_scores.get(cid, self.bm25.score(query, by_id[cid][0]))
+                for cid in union
+            }
             if mode == "weighted_minmax":
                 v, b = minmax(v), minmax(b)
-            combined = {i: alpha * v[i] + (1 - alpha) * b[i] for i in union}
+            combined = {cid: alpha * v[cid] + (1 - alpha) * b[cid] for cid in union}
             order = sorted(combined.items(), key=lambda x: -x[1])
         elif mode == "hybrid":
-            fused = rrf([[str(i) for i in vec_rank], [str(i) for i in bm_rank]], k=rrf_k)
-            order = sorted(((int(i), s) for i, s in fused.items()), key=lambda x: -x[1])
+            fused = rrf([vec_rank, bm_rank], k=rrf_k)
+            order = sorted(fused.items(), key=lambda x: -x[1])
         else:
             raise ValueError(f"unknown mode {mode!r}")
-        return [hit(i, s) for i, s in order[:k]]
+        return [hit(cid, s) for cid, s in order[:k] if cid in by_id]
 
     def retrieve_many(self, queries: list[str], k: int = 5, mode: str = "hybrid", where: dict | None = None,
                       candidates: int = 30) -> list[Hit]:
