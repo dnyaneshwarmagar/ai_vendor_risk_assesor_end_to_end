@@ -58,7 +58,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: unit-tests
-    if: ${{ secrets.GROQ_API_KEY != '' && secrets.TAVILY_API_KEY != '' }}
     env:
       LLM_PROVIDER: groq
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -70,15 +69,27 @@ jobs:
       VRA_MAX_PLAN_ITERATIONS: "1"
       VRA_INLINE_QUEUE: "1"
     steps:
+      - name: Skip if live secrets missing
+        id: gate
+        run: |
+          if [ -z "${GROQ_API_KEY}" ] || [ -z "${TAVILY_API_KEY}" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping live-smoke (GROQ_API_KEY / TAVILY_API_KEY not set)."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v4
+        if: steps.gate.outputs.skip != 'true'
       - uses: actions/setup-python@v5
+        if: steps.gate.outputs.skip != 'true'
         with:
           python-version: "3.12"
           cache: pip
       - name: Install
+        if: steps.gate.outputs.skip != 'true'
         run: pip install -r requirements.txt
       - name: Live field smoke (optional)
-        if: ${{ env.QDRANT_URL != '' }}
+        if: steps.gate.outputs.skip != 'true' && env.QDRANT_URL != ''
         run: python eval/run_live_eval.py --strict --skip-routing --skip-policy
 
   deploy:
