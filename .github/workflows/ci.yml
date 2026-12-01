@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, improved_eval]
   pull_request:
 
 jobs:
@@ -48,9 +48,16 @@ jobs:
       - name: Pytest
         run: python -m pytest -q --tb=line
 
+      - name: Offline eval (strict)
+        run: python eval/run_eval.py --strict
+
+      - name: Reason judge calibrate (strict)
+        run: python eval/reason_judge.py --calibrate --strict
+
   live-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    needs: unit-tests
     if: ${{ secrets.GROQ_API_KEY != '' && secrets.TAVILY_API_KEY != '' }}
     env:
       LLM_PROVIDER: groq
@@ -73,3 +80,25 @@ jobs:
       - name: Live field smoke (optional)
         if: ${{ env.QDRANT_URL != '' }}
         run: python eval/run_live_eval.py --strict --skip-routing --skip-policy
+
+  deploy:
+    runs-on: ubuntu-latest
+    needs: unit-tests
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    steps:
+      - name: Deploy to GCP VM via SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          script: |
+            set -e
+            git config --global --add safe.directory /opt/vendor-risk-assessor || true
+            cd /opt/vendor-risk-assessor
+            if [ -d .git ]; then
+              git fetch origin main || git fetch origin
+              git reset --hard origin/main || git reset --hard FETCH_HEAD
+            fi
+            sudo docker compose up -d --build
+            curl -fsS http://127.0.0.1/api/health

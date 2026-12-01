@@ -90,12 +90,14 @@ python -m app.worker                 # when VRA_INLINE_QUEUE=0
 streamlit run app/ui.py
 ```
 
-Docker (cloud data plane): one app image for API + worker + Streamlit UI, nginx on port 80; Neon / Upstash / Qdrant / Groq / Tavily come from `.env` — no local Postgres or Redis containers. AWS free-tier EC2 steps: [`docs/deploy-aws-ec2.md`](docs/deploy-aws-ec2.md).
+Docker (cloud data plane): one app image for API + worker + Streamlit UI, nginx on port 80; Neon / Upstash / Qdrant / Groq / Tavily come from `.env` — no local Postgres or Redis containers.
 
 ```bash
 docker compose up --build
 # then open http://localhost/  (nginx → UI)
 ```
+
+Production on GCP free-tier `e2-micro` + GitHub Actions CI/CD: [`docs/deploy-gcp.md`](docs/deploy-gcp.md). Optional AWS notes: [`docs/deploy-aws-ec2.md`](docs/deploy-aws-ec2.md).
 
 ## Live
 
@@ -118,7 +120,8 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push/PR:
 | Doc | Milestone |
 |-----|-----------|
 | `docs/user-guide.md` | what the app has, how to use it, reviewer flow |
-| `docs/deploy-aws-ec2.md` | free-tier EC2 single-instance deploy (Docker + nginx) |
+| `docs/deploy-gcp.md` | GCP e2-micro deploy + GitHub Actions CI/CD |
+| `docs/deploy-aws-ec2.md` | optional free-tier EC2 single-instance deploy |
 | `docs/m1-policy-rag.md` … `m5-product.md` | M1–M5 |
 | `docs/m6-evaluation.md` | evaluation, judge, ablations, demo checklist |
 | `docs/code-flow.md` | end-to-end code flow |

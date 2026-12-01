@@ -39,6 +39,7 @@ services:
     env_file:
       - .env
     environment:
+      PYTHONPATH: /app
       VRA_API_BASE: http://api:8000
       LLM_PROVIDER: groq
       SEARCH_PROVIDER: tavily
