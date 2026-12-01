@@ -142,17 +142,38 @@ def run_policy_questions(pipe: Pipeline, gold: dict) -> dict:
 
 
 def main(argv=None) -> int:
+    from contextlib import nullcontext
+
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true")
+    ap.add_argument("--corpus", action="store_true", help="Force vendor research from data/vendor_web/corpus.json")
     ap.add_argument("--gold", default=str(GOLD_SET))
     a = ap.parse_args(argv)
     SETTINGS.verbose = False
     gold = json.loads(Path(a.gold).read_text(encoding="utf-8"))
 
     t0 = time.time()
-    pipe = Pipeline(tracer=None, budget=Budget(max_usd=10))
-    res = run_cases(pipe, gold)
-    pqs = run_policy_questions(pipe, gold)
+    # Offline / stub CI: deterministic corpus (same as tests/test_end_to_end.py).
+    # Live Tavily belongs in run_live_eval.py, not gold_set.json under VRA_LLM_STUB.
+    import os
+    from unittest.mock import patch
+
+    use_corpus = os.environ.get("VRA_LLM_STUB", "").strip().lower() in ("1", "true", "yes") or a.corpus
+    if use_corpus:
+        from tests.support.corpus_research import research_from_corpus
+
+        ctx = patch(
+            "assessor.graph.VendorResearcher.research",
+            lambda self, vendor, official_domain=None: research_from_corpus(
+                vendor, official_domain=official_domain
+            ),
+        )
+    else:
+        ctx = nullcontext()
+    with ctx:
+        pipe = Pipeline(tracer=None, budget=Budget(max_usd=10))
+        res = run_cases(pipe, gold)
+        pqs = run_policy_questions(pipe, gold)
 
     lines = [f"# Evaluation report — {time.strftime('%Y-%m-%d %H:%M')}", "",
              f"LLM_PROVIDER={SETTINGS.llm_provider} · SEARCH_PROVIDER={SETTINGS.search_provider} · gold set: {Path(a.gold).name}", "",
