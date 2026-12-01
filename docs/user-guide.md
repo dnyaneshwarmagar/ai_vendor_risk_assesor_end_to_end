@@ -42,7 +42,7 @@ docker compose up --build
 # open http://localhost/  — Streamlit via nginx; API is internal (http://api:8000)
 ```
 
-For a single free-tier EC2 host (security group, swap, smoke checks): [`deploy-aws-ec2.md`](deploy-aws-ec2.md).
+GCP free-tier `e2-micro` + CI/CD: [`deploy-gcp.md`](deploy-gcp.md). Optional AWS: [`deploy-aws-ec2.md`](deploy-aws-ec2.md).
 
 Local UI without Docker: `streamlit run app/ui.py` with `VRA_API_BASE=http://127.0.0.1:8000`.
 

@@ -14,6 +14,7 @@ COPY data/gold_set_real.json ./data/gold_set_real.json
 COPY data/vendor_official_seeds.json ./data/vendor_official_seeds.json
 
 ENV PYTHONUNBUFFERED=1
+ENV PYTHONPATH=/app
 ENV LLM_PROVIDER=groq
 ENV SEARCH_PROVIDER=tavily
 
