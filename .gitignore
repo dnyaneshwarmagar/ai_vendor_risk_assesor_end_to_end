@@ -29,6 +29,10 @@ logs/
 cached_pages/
 data/vendor_memory/
 
+# local demo capture/export (keep SCRIPT/annotations/README in git)
+docs/demo/raw/
+docs/demo/out/
+
 # M5 local stores / checkpoints
 data/assessor.db
 data/*.sqlite

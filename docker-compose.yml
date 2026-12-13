@@ -1,6 +1,10 @@
-# Single-host production shape (e.g. free-tier EC2): one app image × api + worker + ui, nginx on :80.
-# Data plane stays in the cloud — Neon, Upstash, Qdrant, Groq, Tavily via .env.
+# Single-host production shape (e.g. free-tier GCP e2-micro): one app image × api + ui, nginx on :80.
+# Data plane stays in the cloud — Neon, Qdrant, Groq, Tavily via .env.
 # Do not publish 8000/8501 on the host; only nginx is public.
+#
+# No Redis/RQ worker on a single host: the API runs assessments in a background thread
+# (VRA_INLINE_QUEUE=1). That keeps the job, its LangGraph checkpoint and the /approve resume
+# in ONE process, and avoids an idle RQ worker burning a hosted-Redis request quota.
 services:
   api:
     build: .
@@ -8,24 +12,16 @@ services:
     env_file:
       - .env
     environment:
-      QUEUE_NAME: assess
       LLM_PROVIDER: groq
       SEARCH_PROVIDER: tavily
-      VRA_INLINE_QUEUE: "0"
+      VRA_INLINE_QUEUE: "1"
+      # Paused assessments (human gate) must survive redeploys.
+      VRA_CHECKPOINT_PATH: /app/state/langgraph_checkpoints.sqlite
+    volumes:
+      - app_state:/app/state
+      - app_runs:/app/runs
     expose:
       - "8000"
-    restart: unless-stopped
-
-  worker:
-    build: .
-    command: python -m app.worker
-    env_file:
-      - .env
-    environment:
-      QUEUE_NAME: assess
-      LLM_PROVIDER: groq
-      SEARCH_PROVIDER: tavily
-      VRA_INLINE_QUEUE: "0"
     restart: unless-stopped
 
   ui:
@@ -59,3 +55,7 @@ services:
       - ui
       - api
     restart: unless-stopped
+
+volumes:
+  app_state:
+  app_runs:

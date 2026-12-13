@@ -175,7 +175,9 @@ def main() -> None:
         worker = SimpleWorker([settings.QUEUE_NAME], connection=redis)
     except Exception:
         worker = Worker([settings.QUEUE_NAME], connection=redis)
-    worker.work(with_scheduler=True)
+    # No scheduler: it polls Redis every second even when idle, which exhausts hosted-Redis
+    # request quotas (Upstash free tier) within days. Jobs are enqueued without delayed retries.
+    worker.work(with_scheduler=False)
 
 
 if __name__ == "__main__":
