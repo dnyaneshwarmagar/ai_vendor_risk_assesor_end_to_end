@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY assessor ./assessor
 COPY app ./app
+COPY rag_core ./rag_core
 COPY data/policies ./data/policies
 COPY data/requirements.yaml ./data/requirements.yaml
 COPY data/gold_set_real.json ./data/gold_set_real.json

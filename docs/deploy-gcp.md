@@ -1,6 +1,6 @@
 # Deploy on GCP free-tier (e2-micro)
 
-Single VM runs **api + worker + ui + nginx** via [`docker-compose.yml`](../docker-compose.yml). Neon, Upstash, Qdrant, Groq, and Tavily stay external.
+Single VM runs **api + ui + nginx** via [`docker-compose.yml`](../docker-compose.yml). The API runs assessments in-process (`VRA_INLINE_QUEUE=1`), so there is no RQ worker or Redis. Neon, Qdrant, Groq, and Tavily stay external.
 
 ## Current lab instance
 
@@ -57,7 +57,7 @@ curl -fsS http://127.0.0.1/api/health   # on the VM
 # browser: http://<EXTERNAL_IP>/
 ```
 
-Expect `llm_provider=groq`, `search_provider=tavily`, `queue=rq` (or inline if you set `VRA_INLINE_QUEUE=1`).
+Expect `llm_provider=groq`, `search_provider=tavily`, `queue=inline`, `redis=false`.
 
 ## Cost notes
 

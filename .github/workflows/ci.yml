@@ -112,9 +112,9 @@ jobs:
               git fetch origin main || git fetch origin
               git reset --hard origin/main || git reset --hard FETCH_HEAD
             fi
-            sudo docker compose up -d --build || {
+            sudo docker compose up -d --build --remove-orphans || {
               sleep 15
-              sudo docker compose up -d --build
+              sudo docker compose up -d --build --remove-orphans
             }
             for i in $(seq 1 20); do
               if curl -fsS http://127.0.0.1/api/health; then

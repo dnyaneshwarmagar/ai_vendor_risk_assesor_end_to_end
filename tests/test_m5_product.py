@@ -135,3 +135,20 @@ def test_api_assess_does_not_accept_client_groups():
     h = client.get("/health")
     assert h.status_code == 200
     assert h.json()["ok"] is True
+
+
+def test_health_inline_queue_never_touches_redis(monkeypatch):
+    """Inline mode must not spend hosted-Redis requests (Upstash quota) on health checks."""
+    from fastapi.testclient import TestClient
+
+    from app import api
+
+    def _boom():
+        raise AssertionError("Redis must not be contacted in inline mode")
+
+    monkeypatch.setattr(api, "_redis", _boom)
+    body = TestClient(api.app).get("/health").json()
+    assert body["queue"] == "inline"
+    assert body["redis"] is False
+    assert body["redis_error"] is None
+    assert api._queue() is None

@@ -27,9 +27,9 @@ Question → Router → Policy RAG  and/or  Vendor Deep Search → Matcher → R
 | **Policy RAG** | Clause chunks, hybrid retrieval, optional reranker, graders, ACL |
 | **Vendor research** | Plan → search → identity gate → injection quarantine → extract → authority×freshness → merge |
 | **Matcher** | Requirement × fact → PASS/FAIL/UNKNOWN (no LLM verdicts) |
-| **Product (M5)** | FastAPI + Streamlit, Redis/RQ queue, Neon Postgres history, `interrupt()` approval |
+| **Product (M5)** | FastAPI + Streamlit, in-process job queue (Redis/RQ optional), Neon Postgres history, `interrupt()` approval |
 
-Production defaults: `LLM_PROVIDER=groq`, `SEARCH_PROVIDER=tavily`, Qdrant Cloud for policy vectors, Neon + Upstash for product store/queue.
+Production defaults: `LLM_PROVIDER=groq`, `SEARCH_PROVIDER=tavily`, Qdrant Cloud for policy vectors, Neon for the product store. Single-host deploys run jobs in the API (`VRA_INLINE_QUEUE=1`); Redis/RQ is optional.
 
 ## The numbers (latest offline / live scorecards)
 
@@ -90,7 +90,7 @@ python -m app.worker                 # when VRA_INLINE_QUEUE=0
 streamlit run app/ui.py
 ```
 
-Docker (cloud data plane): one app image for API + worker + Streamlit UI, nginx on port 80; Neon / Upstash / Qdrant / Groq / Tavily come from `.env` — no local Postgres or Redis containers.
+Docker (cloud data plane): one app image for API + Streamlit UI, nginx on port 80; Neon / Qdrant / Groq / Tavily come from `.env` — no local Postgres or Redis containers.
 
 ```bash
 docker compose up --build
@@ -119,6 +119,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push/PR:
 
 | Doc | Milestone |
 |-----|-----------|
+| `docs/project-guide.md` | beginner guide: architecture, workflow, every feature and file |
 | `docs/user-guide.md` | what the app has, how to use it, reviewer flow |
 | `docs/deploy-gcp.md` | GCP e2-micro deploy + GitHub Actions CI/CD |
 | `docs/deploy-aws-ec2.md` | optional free-tier EC2 single-instance deploy |

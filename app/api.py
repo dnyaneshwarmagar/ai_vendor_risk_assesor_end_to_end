@@ -100,8 +100,8 @@ def _enqueue_assess(payload: dict) -> None:
         return
     from rq import Retry
 
-    q.enqueue(run_assessment_job, payload, job_timeout=900, retry=Retry(max=3, interval=[10, 30, 60]),
-              job_id=payload["run_id"])
+    # No retry interval: delayed retries need the RQ scheduler, which polls Redis every second.
+    q.enqueue(run_assessment_job, payload, job_timeout=900, retry=Retry(max=3), job_id=payload["run_id"])
 
 
 @app.on_event("startup")
@@ -117,11 +117,13 @@ def _startup() -> None:
 def health():
     redis_ok = False
     redis_err = None
-    try:
-        _redis().ping()
-        redis_ok = True
-    except Exception as exc:  # noqa: BLE001
-        redis_err = str(exc)[:160]
+    # Inline mode never uses Redis, so don't spend a hosted-Redis request on every health check.
+    if not settings.FORCE_INLINE_QUEUE:
+        try:
+            _redis().ping()
+            redis_ok = True
+        except Exception as exc:  # noqa: BLE001
+            redis_err = str(exc)[:160]
     store = db.backend_name()
     return {
         "ok": True,
