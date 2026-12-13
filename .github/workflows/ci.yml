@@ -116,6 +116,8 @@ jobs:
               sleep 15
               sudo docker compose up -d --build --remove-orphans
             }
+            # Compose does not notice edits to the bind-mounted nginx.conf; reload it every deploy.
+            sudo docker compose restart nginx
             for i in $(seq 1 20); do
               if curl -fsS http://127.0.0.1/api/health; then
                 exit 0
