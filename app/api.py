@@ -56,7 +56,7 @@ class AssessBody(BaseModel):
     official_domain: Optional[str] = None
     tier: str = "T3"
     users: int = 1
-    requested_by: str = "api"
+    requested_by: Optional[str] = None  # defaults to the X-User-Id caller
 
 
 class ApproveBody(BaseModel):
@@ -141,7 +141,8 @@ def health():
 def ask(body: AskBody, identity: tuple[str, list[str]] = Depends(require_user)):
     user_id, groups = identity
     pipe = Pipeline(tracer=None)
-    s = pipe.run_plain(new_state(body.question, user_groups=groups, requested_by=user_id))
+    # Route first: an assessment question is redirected before any (slow, paid) vendor research runs.
+    s = pipe.run_plain(new_state(body.question, user_groups=groups, requested_by=user_id), allow_assessment=False)
     if s["route"] == "assessment":
         raise HTTPException(400, "This question needs a full assessment: call POST /assess with vendor, tier and users.")
     return {

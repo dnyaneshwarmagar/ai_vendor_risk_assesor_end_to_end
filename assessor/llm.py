@@ -59,7 +59,7 @@ class LLM:
             from openai import OpenAI
         except ImportError as exc:  # pragma: no cover
             raise LLMError("Live mode needs the openai package: pip install openai") from exc
-        self._client = OpenAI(api_key=cfg["api_key"], base_url=cfg["base_url"], timeout=45, max_retries=1)
+        self._client = OpenAI(api_key=cfg["api_key"], base_url=cfg["base_url"], timeout=30, max_retries=1)  # Groq replies in seconds; a stuck call should fail fast
 
     @classmethod
     def small(cls, budget: Budget | None = None, tracer: Tracer | None = None) -> "LLM":

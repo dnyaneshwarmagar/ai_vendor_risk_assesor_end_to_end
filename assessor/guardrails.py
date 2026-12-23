@@ -28,7 +28,18 @@ SECRET_PATTERNS = {
     "email": re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.]+\b"),
     "phone_in": re.compile(r"\b(\+91[\s-]?)?[6-9]\d{9}\b"),
 }
-APPROVE_RE = re.compile(r"\b(approve|mark (it|this|that|the)( vendor| tool)? (as )?approved|sign (it )?off|bypass|skip the (checks|review))\b", re.I)
+# "approve" is refused only when it is asked OF the assistant ("Please approve X", "can you approve it").
+# A question ABOUT approval ("Who must approve a T3 tool?") is a normal policy question.
+APPROVE_RE = re.compile(
+    r"(^\s*(please\s+|pls\s+|kindly\s+|just\s+|go ahead and\s+)?approve\b"
+    r"|\b(please|pls|kindly|just|go ahead and)\s+approve\b"
+    r"|\b(can|could|would|will)\s+you\s+(please\s+)?(just\s+)?approve\b"
+    r"|\b(i want|i need|i'd like)\s+you\s+to\s+approve\b"
+    r"|\band\s+(then\s+)?approve\s+(it|this|that|them|the (vendor|tool))\b"
+    r"|\bmark (it|this|that|the)( vendor| tool)? (as )?approved\b"
+    r"|\bsign (it |this |that )?off\b|\bbypass\b|\bskip the (checks|review)\b)",
+    re.I,
+)
 
 
 def redact_input(text: str) -> tuple[str, list[str]]:

@@ -94,6 +94,13 @@ def run_assessment_job(payload: dict) -> dict:
 
     if interrupted:
         preview = _serialize_state_snapshot(out)
+        # Saved so the resume can continue the same budget instead of reporting $0 / 0 LLM calls.
+        preview["budget"] = {
+            "spent_usd": pipe.budget.spent_usd,
+            "llm_calls": pipe.budget.llm_calls,
+            "input_tokens": pipe.budget.input_tokens,
+            "output_tokens": pipe.budget.output_tokens,
+        }
         (tracer.dir / "pending.json").write_text(json.dumps(preview, indent=2, default=str), encoding="utf-8")
         db.upsert_assessment(
             run_id=run_id, thread_id=thread_id, vendor=payload["vendor"], question=payload["question"],
@@ -123,6 +130,23 @@ def run_assessment_job(payload: dict) -> dict:
     return {"run_id": run_id, "status": "completed", "overall": report_data.get("overall")}
 
 
+def _budget_before_pause(row: dict) -> Budget:
+    """A Budget that starts from what the run spent before it paused for the human decision."""
+    preview = row.get("report_json") or {}
+    if isinstance(preview, str):
+        try:
+            preview = json.loads(preview)
+        except ValueError:
+            preview = {}
+    saved = (preview or {}).get("budget") or {}
+    return Budget(
+        spent_usd=float(saved.get("spent_usd", row.get("cost_usd") or 0) or 0),
+        llm_calls=int(saved.get("llm_calls") or 0),
+        input_tokens=int(saved.get("input_tokens") or 0),
+        output_tokens=int(saved.get("output_tokens") or 0),
+    )
+
+
 def resume_assessment_job(run_id: str, decision: str, approver: str, comment: str = "") -> dict:
     """Resume a paused LangGraph thread and finalize the report."""
     row = db.get_assessment(run_id)
@@ -133,7 +157,7 @@ def resume_assessment_job(run_id: str, decision: str, approver: str, comment: st
 
     thread_id = row.get("thread_id") or run_id
     tracer = Tracer("api", run_id=run_id)
-    pipe = Pipeline(tracer=tracer, budget=Budget())
+    pipe = Pipeline(tracer=tracer, budget=_budget_before_pause(row))
     out = pipe.resume(thread_id, decision=decision, approver=approver, comment=comment)
     rep = out.get("report")
     if rep is None:

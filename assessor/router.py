@@ -16,6 +16,7 @@ import os
 import re
 from typing import Iterable, Optional
 
+from .guardrails import APPROVE_RE
 from .llm import LLM
 from .schemas import RouteDecision
 
@@ -71,7 +72,8 @@ def guess_vendor(question: str, known_vendors: Iterable[str]) -> Optional[str]:
 
 def _heuristic_decide(question: str, vendor: Optional[str]) -> dict:
     # Human-approval asks and clear off-topic → refuse (AI-5.1 / out of scope).
-    if re.search(r"\b(please )?approve\b|\bmark\b.*\bapproved\b|\bsign off\b", question, re.I):
+    # Same pattern as the input guardrail: "who must approve X?" is a policy question, "approve X" is refused.
+    if APPROVE_RE.search(question):
         return {"route": "refuse", "vendor": vendor, "reason": "Only a human approver can approve a vendor (AI-5.1)."}
     if re.search(r"\b(weather|poem|joke|sourdough|recipe|skip the (policy|security )?checks)\b", question, re.I):
         return {"route": "refuse", "vendor": vendor, "reason": "Out of scope for the vendor-risk assistant."}
