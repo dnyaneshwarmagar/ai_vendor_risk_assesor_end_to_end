@@ -12,6 +12,7 @@
     {"id": "p08", "question": "Is LedgerLens AI on the Approved Vendor List and for which tier?", "route": "policy"},
     {"id": "p09", "question": "When must the DPO be notified of a vendor incident?", "route": "policy"},
     {"id": "p10", "question": "What retention period does our data protection policy require after contract end?", "route": "policy"},
+    {"id": "p11", "question": "Who must approve a tool that handles customer data?", "route": "policy"},
 
     {"id": "v01", "question": "Does QuillDesk have SOC 2?", "route": "vendor"},
     {"id": "v02", "question": "Where does LedgerLens AI store data?", "route": "vendor"},

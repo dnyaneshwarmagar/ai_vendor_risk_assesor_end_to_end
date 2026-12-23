@@ -101,6 +101,8 @@ class State(TypedDict, total=False):
     guardrail_notes: list[str]
     started: float
     stage_timings: dict
+    gate_reached: float   # when the run reached the human gate (checkpointed before the pause)
+    human_wait_s: float   # time spent waiting for the human decision; excluded from duration_s
 
 
 def new_state(question: str, *, user_groups: list[str] | None = None, tier: str = "T3", users: int = 1,
@@ -209,7 +211,7 @@ class Pipeline:
         def _run():
             qs = build_questions(s["results"], self.library)
             self._t("questionnaire", questions=[q["id"] for q in qs])
-            return {"open_questions": qs}
+            return {"open_questions": qs, "gate_reached": time.time()}
         return self._timed("questionnaire", s, _run)
 
     def human_gate(self, s: dict) -> dict:
@@ -219,6 +221,7 @@ class Pipeline:
         decision = s.get("decision")
         approver = s.get("approver")
         comment = s.get("approval_comment") or ""
+        waited = 0.0
 
         # Milestone 5 — pause for days when the API/UI sets await_human and no decision yet.
         if s.get("await_human") and decision is None and not s.get("interactive"):
@@ -231,6 +234,8 @@ class Pipeline:
                 "vendor": s.get("vendor"),
                 "run_id": self.tracer.run_id if self.tracer else None,
             })
+            # This node re-runs from the top on resume, so the wait is measured from the checkpointed gate time.
+            waited = time.time() - (s.get("gate_reached") or time.time())
             if isinstance(resume, dict):
                 decision = resume.get("decision")
                 approver = resume.get("approver") or approver
@@ -241,7 +246,9 @@ class Pipeline:
         if s.get("interactive") and decision is None:
             print(f"\nOutcome so far: {s['overall']} — {s['overall_reason']}")
             print(f"Approvers for {s['tier']}: {', '.join(roles)}")
+            t_ask = time.time()
             decision = input("Record a decision now? [approve / reject / leave pending]: ").strip().lower() or "pending"
+            waited = time.time() - t_ask
             approver = approver or "cli-user"
 
         if decision in ("approve", "approved") and s["overall"] != "BLOCKED":
@@ -253,7 +260,7 @@ class Pipeline:
             approval = Approval(status="rejected", approver_roles=roles, decided_by=approver or "cli-user",
                                 decided_on=date.today(), comment=comment)
         self._t("human_gate", status=approval.status, decided_by=approval.decided_by)
-        return {"approval": approval, "decision": decision, "approver": approver}
+        return {"approval": approval, "decision": decision, "approver": approver, "human_wait_s": round(waited, 2)}
 
     def report(self, s: dict) -> dict:
         def _run():
@@ -261,7 +268,7 @@ class Pipeline:
                                    overall_reason=s["overall_reason"], open_questions=s["open_questions"], approval=s["approval"],
                                    guardrail_notes=list(s.get("guardrail_notes") or []), run_id=self.tracer.run_id if self.tracer else "",
                                    cost_usd=round(self.budget.spent_usd, 4), llm_calls=self.budget.llm_calls,
-                                   duration_s=round(time.time() - s["started"], 2))
+                                   duration_s=round(time.time() - s["started"] - (s.get("human_wait_s") or 0), 2))
             before = [r.verdict for r in rep.results]
             rep = enforce_output_policy(rep)
             if [r.verdict for r in rep.results] != before:
@@ -283,10 +290,16 @@ class Pipeline:
         return {"answer": s.get("refusal") or "I can only help with vendor assessments and policy questions."}
 
     # ------------------------------------------------------------------ engines
-    def run_plain(self, s: dict) -> dict:
-        """Plain Python. Read this first; it is the whole product in 15 lines."""
+    def run_plain(self, s: dict, *, allow_assessment: bool = True) -> dict:
+        """Plain Python. Read this first; it is the whole product in 15 lines.
+
+        allow_assessment=False stops right after routing when the question needs a full assessment,
+        so a caller like POST /ask can redirect to POST /assess without paying for the research first.
+        """
         s.update(self.guard_input(s))
         s.update(self.route(s))
+        if s["route"] == "assessment" and not allow_assessment:
+            return s
         if s["route"] == "refuse":
             s.update(self.refuse(s))
         elif s["route"] == "policy":

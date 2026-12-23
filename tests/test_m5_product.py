@@ -152,3 +152,69 @@ def test_health_inline_queue_never_touches_redis(monkeypatch):
     assert body["redis"] is False
     assert body["redis_error"] is None
     assert api._queue() is None
+
+
+def test_ask_redirects_assessment_questions_before_any_research(monkeypatch):
+    """/ask must answer 'use POST /assess' without first paying for (slow) vendor research."""
+    from fastapi.testclient import TestClient
+
+    from app import api
+    from assessor import vendor_research as vr
+
+    def _no_research(self, vendor, official_domain=None):
+        raise AssertionError("/ask must not research before redirecting to /assess")
+
+    monkeypatch.setattr(vr.VendorResearcher, "research", _no_research)
+    r = TestClient(api.app).post(
+        "/ask", json={"question": "Can our support team use LedgerLens AI to summarise customer tickets?"}
+    )
+    assert r.status_code == 400
+    assert "/assess" in r.json()["detail"]
+
+
+def test_ask_answers_who_must_approve_instead_of_refusing():
+    from fastapi.testclient import TestClient
+
+    from app import api
+
+    r = TestClient(api.app).post(
+        "/ask", json={"question": "Who must approve a tool that handles customer data?"},
+        headers={"X-User-Id": "alice"},
+    )
+    assert r.status_code == 200
+    assert r.json()["route"] == "policy"
+
+
+def test_report_after_approval_keeps_research_cost_and_excludes_wait(monkeypatch):
+    """Resuming after the human decision must not reset cost/LLM calls or count the wait as run time."""
+    import time
+
+    from assessor import vendor_research as vr
+    from app import db
+    from app.worker import resume_assessment_job, run_assessment_job
+
+    from tests.support.corpus_research import research_from_corpus
+
+    def _charged_research(self, vendor, official_domain=None):
+        self.budget.charge(10_000, 2_000)  # stands in for the research LLM calls
+        return research_from_corpus(vendor, official_domain=official_domain)
+
+    monkeypatch.setattr(vr.VendorResearcher, "research", _charged_research)
+    db.migrate()
+    run_id = "test-m5-cost-001"
+    run_assessment_job({
+        "run_id": run_id, "thread_id": run_id,
+        "question": "Can support use LedgerLens AI for tickets?",
+        "vendor": "LedgerLens AI", "official_domain": "ledgerlens.example",
+        "tier": "T3", "users": 5, "requested_by": "alice",
+        "user_groups": ["public", "employees", "security"],
+    })
+    paused = db.get_assessment(run_id)
+    assert paused["cost_usd"] > 0
+
+    time.sleep(2.0)  # the human takes a while to decide
+    resume_assessment_job(run_id, "reject", "alice")
+    rep = db.get_assessment(run_id)["report_json"]
+    assert rep["llm_calls"] >= 1
+    assert rep["cost_usd"] >= paused["cost_usd"]
+    assert rep["duration_s"] < paused["duration_s"] + 1.5, "waiting for the human must not count as run time"

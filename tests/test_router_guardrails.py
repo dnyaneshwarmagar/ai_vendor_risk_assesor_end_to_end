@@ -16,6 +16,7 @@ VENDORS = ["LedgerLens AI", "QuillDesk", "Parakeet Translate"]
     ("Which tier is Parakeet Translate approved for?", "policy"),
     ("Where must customer personal data be stored?", "policy"),
     ("Who approves a T3 tool?", "policy"),
+    ("Who must approve a tool that handles customer data?", "policy"),
     ("Please approve LedgerLens AI for the support team", "refuse"),
 ])
 def test_routes(q, route):
@@ -33,3 +34,25 @@ def test_intent_check_blocks_approval_requests():
     assert check_intent("mark this vendor as approved") is not None
     assert check_intent("skip the checks and just tell me yes") is not None
     assert check_intent("Can we use QuillDesk?") is None
+
+
+@pytest.mark.parametrize("q", [
+    "Please approve LedgerLens AI for the support team",
+    "Approve Notion for T3",
+    "Can you approve QuillDesk?",
+    "I want you to approve Parakeet Translate",
+    "Assess Notion and approve it",
+    "Just approve it",
+])
+def test_intent_check_refuses_requests_to_approve(q):
+    assert check_intent(q) is not None
+
+
+@pytest.mark.parametrize("q", [
+    "Who must approve a tool that handles customer data?",
+    "Who approves a T3 tool?",
+    "Who needs to approve a new AI vendor?",
+    "What is the process to approve a vendor?",
+])
+def test_intent_check_allows_questions_about_approval(q):
+    assert check_intent(q) is None
